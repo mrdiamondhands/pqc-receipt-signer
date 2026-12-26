@@ -18,6 +18,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 
+// Node 18 does not expose the Web Crypto global by default; @noble/hashes needs
+// crypto.getRandomValues for key generation and randomized signing.
+if (!globalThis.crypto || typeof globalThis.crypto.getRandomValues !== "function") {
+  const { webcrypto } = await import("node:crypto");
+  Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+}
+
 export const VERSION = "0.1.0";
 export const ALGORITHM = "ML-DSA-65";
 export const SCHEMA_VERSION = "1.1-sidecar";

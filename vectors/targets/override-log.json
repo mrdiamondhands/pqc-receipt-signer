@@ -1,0 +1,71 @@
+{
+  "schema_version": "1.0",
+  "record_count": 4,
+  "head_hash": "3d37ec293ef6e7d57138945a81e321a0721daf6d64ac1486a3a1ddf5baab1729",
+  "records": [
+    {
+      "schema_version": "1.0",
+      "record_id": "ovr_a5f5ce93e929d41de7dab40f",
+      "timestamp": "2026-12-26T17:00:00Z",
+      "decision_point": "intake.classify",
+      "owner": "agent",
+      "agent_id": "agent-intake-1",
+      "proposed_action": "classify request as standard",
+      "human_action": "approve",
+      "override_reason": null,
+      "reviewer_role": "human reviewer",
+      "escalation_to": null,
+      "appeal_status": "none",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "record_hash": "c3971c83db602f4b270bb637d9d47592f5117cb4fa6f45238517a1451bb07607"
+    },
+    {
+      "schema_version": "1.0",
+      "record_id": "ovr_8e3fe82a2d2861be2ae65ed0",
+      "timestamp": "2026-12-26T17:05:00Z",
+      "decision_point": "intake.release",
+      "owner": "shared",
+      "agent_id": "agent-intake-1",
+      "proposed_action": "release the review summary",
+      "human_action": "override",
+      "override_reason": "résumé attachment is missing — café copy differs",
+      "reviewer_role": "human reviewer",
+      "escalation_to": null,
+      "appeal_status": "none",
+      "prev_hash": "c3971c83db602f4b270bb637d9d47592f5117cb4fa6f45238517a1451bb07607",
+      "record_hash": "d99a3f5a20afbd6586765ba6f1e1d7af45b6a044cea6d7c7aefcdc0d7e074ca7"
+    },
+    {
+      "schema_version": "1.0",
+      "record_id": "ovr_5a6ca77bd0b7df4f272293d6",
+      "timestamp": "2026-12-26T17:10:00Z",
+      "decision_point": "intake.release",
+      "owner": "shared",
+      "agent_id": "agent-intake-1",
+      "proposed_action": "release the review summary",
+      "human_action": "escalate",
+      "override_reason": null,
+      "reviewer_role": "human reviewer",
+      "escalation_to": "review lead",
+      "appeal_status": "requested",
+      "prev_hash": "d99a3f5a20afbd6586765ba6f1e1d7af45b6a044cea6d7c7aefcdc0d7e074ca7",
+      "record_hash": "069a28e553dd1aae35d787b20c6061ad32b84e3b4be21ca763782e6cd85ec331"
+    },
+    {
+      "schema_version": "1.0",
+      "record_id": "ovr_cfd8847c1097852d2d32f9a0",
+      "timestamp": "2026-12-26T17:15:00Z",
+      "decision_point": "intake.exception",
+      "owner": "human",
+      "agent_id": null,
+      "proposed_action": "close the exception",
+      "human_action": "halt",
+      "override_reason": "exception needs a second look",
+      "reviewer_role": "senior reviewer",
+      "escalation_to": null,
+      "appeal_status": "none",
+      "prev_hash": "069a28e553dd1aae35d787b20c6061ad32b84e3b4be21ca763782e6cd85ec331",
+      "record_hash": "3d37ec293ef6e7d57138945a81e321a0721daf6d64ac1486a3a1ddf5baab1729"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "receipt_id": "rcpt_41df8b86b43e29bbdd5fcf75",
+  "tenant_id": "example-tenant",
+  "sequence": 0,
+  "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "recorded_at": "2026-12-26T17:00:00Z",
+  "event_type": "human_review",
+  "payload": {
+    "decision": "reviewed",
+    "note": "café 😀",
+    "count": 2
+  },
+  "payload_sha256": "28775d306f13d0d08dad2805e7012adee0c5744e533318d8fcf0dfe5d465194b",
+  "hash_algorithm": "sha256",
+  "recordkeeping_note": "SHA-256 hash-chained tamper-evident receipts, not a SEC Rule 17a-4 compliant recordkeeping archive.",
+  "scope": "A documented human-review record, not legal advice or a certification.",
+  "receipt_hash": "6023732157e2d69b27278c3f34453d890477fa0da6e44bc4ce5cfd829c27cfd1"
+}

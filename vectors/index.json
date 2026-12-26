@@ -1,0 +1,103 @@
+{
+  "description": "Verification vectors for detached ML-DSA-65 sidecars. Public keys only; no secret keys are stored in this repository. Signatures were produced by the Python CLI (dilithium-py) or the Node CLI (@noble/post-quantum), as named in each sidecar file.",
+  "cases": [
+    {
+      "name": "valid-chain-python-signed",
+      "target": "targets/receipt-chain.json",
+      "sidecar": "valid-chain-python.sig.json",
+      "trusted_public_key": "test-public-key-a.pem",
+      "expect": "PASS"
+    },
+    {
+      "name": "valid-receipt-node-signed",
+      "target": "targets/receipt.json",
+      "sidecar": "valid-receipt-node.sig.json",
+      "trusted_public_key": "test-public-key-a.pem",
+      "expect": "PASS"
+    },
+    {
+      "name": "valid-receipt-python-signed",
+      "target": "targets/receipt.json",
+      "sidecar": "valid-receipt-python.sig.json",
+      "trusted_public_key": "test-public-key-b.pem",
+      "expect": "PASS"
+    },
+    {
+      "name": "valid-override-log-node-signed",
+      "target": "targets/override-log.json",
+      "sidecar": "valid-override-log-node.sig.json",
+      "trusted_public_key": "test-public-key-b.pem",
+      "expect": "PASS"
+    },
+    {
+      "name": "valid-chain-embedded-key-only",
+      "target": "targets/receipt-chain.json",
+      "sidecar": "valid-chain-python.sig.json",
+      "expect": "PASS"
+    },
+    {
+      "name": "tampered-target",
+      "target": "tampered-chain.json",
+      "sidecar": "valid-chain-python.sig.json",
+      "trusted_public_key": "test-public-key-a.pem",
+      "expect": "FAIL"
+    },
+    {
+      "name": "tampered-signed-at",
+      "target": "targets/receipt-chain.json",
+      "sidecar": "tampered-signed-at.sig.json",
+      "trusted_public_key": "test-public-key-a.pem",
+      "expect": "FAIL"
+    },
+    {
+      "name": "tampered-signature",
+      "target": "targets/receipt-chain.json",
+      "sidecar": "tampered-signature.sig.json",
+      "trusted_public_key": "test-public-key-a.pem",
+      "expect": "FAIL"
+    },
+    {
+      "name": "wrong-trusted-key",
+      "target": "targets/receipt-chain.json",
+      "sidecar": "valid-chain-python.sig.json",
+      "trusted_public_key": "test-public-key-b.pem",
+      "expect": "FAIL"
+    },
+    {
+      "name": "unknown-field",
+      "target": "targets/receipt-chain.json",
+      "sidecar": "unknown-field.sig.json",
+      "expect": "FAIL"
+    },
+    {
+      "name": "wrong-kind",
+      "target": "targets/receipt-chain.json",
+      "sidecar": "wrong-kind.sig.json",
+      "expect": "FAIL"
+    },
+    {
+      "name": "wrong-tenant",
+      "target": "targets/receipt-chain.json",
+      "sidecar": "wrong-tenant.sig.json",
+      "expect": "FAIL"
+    },
+    {
+      "name": "wrong-head-hash",
+      "target": "targets/receipt-chain.json",
+      "sidecar": "wrong-head-hash.sig.json",
+      "expect": "FAIL"
+    },
+    {
+      "name": "missing-scope-notice",
+      "target": "targets/receipt-chain.json",
+      "sidecar": "missing-scope-notice.sig.json",
+      "expect": "FAIL"
+    },
+    {
+      "name": "unsupported-algorithm",
+      "target": "targets/receipt.json",
+      "sidecar": "unsupported-algorithm.sig.json",
+      "expect": "FAIL"
+    }
+  ]
+}

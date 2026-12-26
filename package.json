@@ -1,0 +1,21 @@
+{
+  "name": "pqc-receipt-signer",
+  "version": "0.1.0",
+  "description": "Reference CLI and library for detached NIST FIPS 204 ML-DSA-65 post-quantum signature sidecars for SHA-256 compliance receipts",
+  "type": "module",
+  "license": "MIT",
+  "author": "Hi Vibes LLC <hivibes@agenttavern.si>",
+  "homepage": "https://humanintheloop.bot",
+  "bin": {
+    "pqc-receipt-signer": "cli/pqc-signer.mjs"
+  },
+  "scripts": {
+    "test": "node --test tests/*.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "0.8.1"
+  }
+}

@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+        node-version: ["18", "22"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Install Node dependencies
+        run: npm install --no-audit --no-fund
+      - name: Python tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Node tests
+        run: node --test tests/*.mjs
+      - name: Vector expectations
+        run: |
+          python3 cli/pqc_signer.py verify-vectors
+          node cli/pqc-signer.mjs verify-vectors
+      - name: Sidecar schema validation
+        run: |
+          python3 -m pip install --quiet jsonschema
+          python3 tests/validate_schema.py

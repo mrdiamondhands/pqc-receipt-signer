@@ -1,0 +1,117 @@
+# pqc-receipt-signer
+
+Reference CLI and library from Hi Vibes LLC for detached **NIST FIPS 204 ML-DSA-65** post-quantum signature sidecars on SHA-256 compliance receipts.
+
+It implements the v1.1 detached signature sidecar described in [docs/pqc-sidecar-v1.1-spec.md](docs/pqc-sidecar-v1.1-spec.md) and [schemas/receipt-signature-sidecar-v1.1.schema.json](schemas/receipt-signature-sidecar-v1.1.schema.json), the same files published in [sha256-compliance-receipts](https://github.com/mrdiamondhands/sha256-compliance-receipts) and [human-override-log-spec](https://github.com/mrdiamondhands/human-override-log-spec). The v1 receipt, chain, and override log files are never modified. The sidecar is a separate `<target>.sig.json` file.
+
+> SHA-256 hash-chained tamper-evident receipts with optional detached post-quantum signature sidecar; not a SEC Rule 17a-4 compliant recordkeeping archive, not a certification.
+
+A documented human-review record, not legal advice or a certification.
+
+## What it does
+
+| Command | Purpose |
+|---|---|
+| `keygen` | Generate an ML-DSA-65 key pair. The secret key file is written with mode `0600`; existing key files are never overwritten. |
+| `sign` | Compute the canonical JSON digests of a receipt, receipt chain, or override log, build the v1.1 signed statement, sign it with ML-DSA-65, and write the sidecar. |
+| `verify` | Check the sidecar structure, recompute the target digests, check optional head hash, record count, and tenant, rebuild the signed statement, and verify the ML-DSA-65 signature. |
+| `verify-vectors` | Check the bundled test vectors in `vectors/`. |
+
+## Which runtimes verify ML-DSA-65
+
+Both CLIs perform **real ML-DSA-65 signing and verification**. Neither stubs or simulates a signature.
+
+| Runtime | ML-DSA-65 implementation | License | Keygen | Sign | Verify |
+|---|---|---|---|---|---|
+| Node.js 18+ | [`@noble/post-quantum`](https://github.com/paulmillr/noble-post-quantum) 0.8.1 (pure JavaScript) | MIT | Yes | Yes | Yes |
+| Python 3.9+ | [`dilithium-py`](https://github.com/GiacomoPope/dilithium-py) 1.5.1 (pure Python), vendored unmodified in `vendor/` | MIT | Yes | Yes | Yes |
+
+Signatures made by either CLI verify with the other, and the test suite checks this in both directions for receipts, receipt chains, and override logs. The Python tests also verify a bundled signature with OpenSSL 3.5 or later when that OpenSSL is installed, as a third independent check.
+
+The v1.1 schema also allows `ML-DSA-87`, `SLH-DSA-SHA2-128s`, `SLH-DSA-SHA2-256s`, and `Ed25519+ML-DSA-65`. This release signs and verifies `ML-DSA-65` only. A sidecar with another allowed algorithm passes the structural checks and then fails verification with a clear "verifies ML-DSA-65 only" message.
+
+ML-DSA-65 is used in pure mode with an empty context string, as the spec requires.
+
+## Install
+
+```bash
+npm install          # installs @noble/post-quantum for the Node CLI
+```
+
+The Python CLI needs no install step because `dilithium-py` is vendored.
+
+## Usage
+
+```bash
+# 1. Generate keys (keep the secret key offline; never commit it)
+node cli/pqc-signer.mjs keygen --out-dir keys
+python3 cli/pqc_signer.py keygen --out-dir keys
+
+# 2. Sign a receipt chain (writes chain.json.sig.json by default)
+node cli/pqc-signer.mjs sign --target chain.json --secret-key keys/ml-dsa-65.secret.pem
+python3 cli/pqc_signer.py sign --target chain.json --secret-key keys/ml-dsa-65.secret.pem --sha384
+
+# 3. Verify with the public key you already trust
+node cli/pqc-signer.mjs verify --target chain.json --sidecar chain.json.sig.json --trusted-public-key keys/ml-dsa-65.public.pem
+python3 cli/pqc_signer.py verify --target chain.json --sidecar chain.json.sig.json --trusted-public-key keys/ml-dsa-65.public.pem
+
+# 4. Check the bundled vectors
+python3 cli/pqc_signer.py verify-vectors
+node cli/pqc-signer.mjs verify-vectors
+```
+
+Options for `sign`: `--kind receipt|receipt-chain|override-log` (detected automatically when omitted), `--out FILE`, `--signed-at YYYY-MM-DDTHH:MM:SSZ` (fixed time, useful for reproducible output), `--sha384` (also record `target_receipt_sha384`), and `--key-id ID`.
+
+Exit codes: `0` pass, `1` verification failed, `2` input or usage error.
+
+## Key files
+
+- Public key: SPKI PEM (`-----BEGIN PUBLIC KEY-----`) using the `id-ml-dsa-65` algorithm identifier, readable by OpenSSL 3.5+. Verification also accepts the raw 1952-byte public key in standard base64.
+- Secret key: the raw 4032-byte FIPS 204 secret key in base64 inside a `-----BEGIN ML-DSA-65 SECRET KEY-----` PEM block. Both CLIs read and write this format.
+- `public_key_id`: by default, the first 32 hex characters of SHA-256 over the raw public key bytes.
+
+## What is hashed and signed
+
+Canonical JSON is the v1 rule set: UTF-8, object keys sorted by Unicode code point, compact separators, non-ASCII kept as UTF-8, integers only. Both CLIs reject duplicate object keys when reading JSON.
+
+`target_receipt_sha256` is SHA-256 over the canonical JSON of the whole target file. The signature covers the canonical JSON of the signed statement from spec section 4: `schema_version`, `target_kind`, `target_receipt_sha256`, `target_receipt_sha384` (only if present), `signature_algorithm`, `public_key_id`, and `signed_at_utc`.
+
+## Verification order
+
+1. Verify the v1 target with the v1 verifier from `sha256-compliance-receipts` or `human-override-log-spec`. This tool does not replace that step; a sidecar cannot repair a broken chain.
+2. Recompute the target digests and compare `target_receipt_sha256` (and `target_receipt_sha384` if present).
+3. Compare `target_head_hash` and `target_record_count` if present.
+4. Compare `tenant_id` if present and the target has a tenant.
+5. Rebuild the signed statement and verify the ML-DSA-65 signature.
+6. Check `scope_notice`.
+
+**Key trust.** A public key carried inside the sidecar is a hint only, because anyone can attach their own key. Pass `--trusted-public-key` with a key the relying party already trusts. Without it, verification still checks the signature against the embedded key, reports `"key_trust": "embedded-key-only"`, and prints a warning.
+
+## Test vectors
+
+`vectors/index.json` lists 15 cases: 5 expected `PASS` and 10 expected `FAIL`. The targets in `vectors/targets/` are the published v1 example receipt chain, its first receipt, and the published v1 example override log. Sidecars were signed by the Python CLI or the Node CLI, as named in each file. Only public test keys are stored (`vectors/test-public-key-a.pem`, `vectors/test-public-key-b.pem`). No secret key is stored in this repository.
+
+| Case | Expected |
+|---|---|
+| valid-chain-python-signed, valid-receipt-node-signed, valid-receipt-python-signed, valid-override-log-node-signed, valid-chain-embedded-key-only | PASS |
+| tampered-target, tampered-signed-at, tampered-signature, wrong-trusted-key, unknown-field, wrong-kind, wrong-tenant, wrong-head-hash, missing-scope-notice, unsupported-algorithm | FAIL |
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+node --test tests/*.mjs
+```
+
+## Limits
+
+- A signature shows that the holder of a private key signed a digest of a file. It does not make the file a regulatory archive, and it is not legal advice.
+- These libraries are reference implementations. `dilithium-py` describes itself as a learning and prototyping implementation and is not constant-time; review the library choice before production signing.
+- Protect secret keys. Anyone with the secret key can sign.
+
+## Publisher
+
+Hi Vibes LLC · hivibes@agenttavern.si · License: MIT
+
+- https://hivibesllc.com
+- https://humanintheloop.bot

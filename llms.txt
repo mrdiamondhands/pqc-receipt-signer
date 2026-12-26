@@ -1,0 +1,40 @@
+# pqc-receipt-signer
+
+> Reference CLI and library from Hi Vibes LLC for detached NIST FIPS 204 ML-DSA-65 post-quantum signature sidecars (v1.1) on SHA-256 compliance receipts and human override logs.
+
+SHA-256 hash-chained tamper-evident receipts with optional detached post-quantum signature sidecar; not a SEC Rule 17a-4 compliant recordkeeping archive, not a certification.
+
+## Commands
+
+- node cli/pqc-signer.mjs keygen --out-dir keys
+- node cli/pqc-signer.mjs sign --target chain.json --secret-key keys/ml-dsa-65.secret.pem [--sha384]
+- node cli/pqc-signer.mjs verify --target chain.json --sidecar chain.json.sig.json --trusted-public-key keys/ml-dsa-65.public.pem
+- python3 cli/pqc_signer.py verify-vectors
+
+## Cryptography
+
+- Algorithm: ML-DSA-65 (NIST FIPS 204), pure mode, empty context
+- Node.js: @noble/post-quantum 0.8.1 (MIT), real ML-DSA-65 keygen, sign, verify
+- Python: dilithium-py 1.5.1 (MIT), vendored in vendor/, real ML-DSA-65 keygen, sign, verify
+- Other v1.1 algorithms (ML-DSA-87, SLH-DSA, Ed25519+ML-DSA-65) are not implemented in this release
+
+## Format
+
+- Sidecar schema: schemas/receipt-signature-sidecar-v1.1.schema.json (schema_version "1.1-sidecar")
+- Spec: docs/pqc-sidecar-v1.1-spec.md
+- Sidecar file name: <target>.sig.json
+- Canonical JSON: UTF-8, keys sorted by Unicode code point, compact separators, integers only
+- Signed statement: schema_version, target_kind, target_receipt_sha256, optional target_receipt_sha384, signature_algorithm, public_key_id, signed_at_utc
+- Public key: SPKI PEM or raw base64; public_key_id default is the first 32 hex of SHA-256 of the raw public key
+- Verify the v1 target with its v1 verifier first; pass --trusted-public-key because an embedded key is a hint only
+
+## Vectors
+
+- vectors/index.json: 15 cases (5 PASS, 10 FAIL)
+
+## Publisher
+
+Hi Vibes LLC. License: MIT.
+
+- https://hivibesllc.com
+- https://humanintheloop.bot

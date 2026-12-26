@@ -48,7 +48,7 @@ MAX_SAFE_INT = 9007199254740991
 PK_LEN = 1952
 SK_LEN = 4032
 SIG_LEN = 3309
-TARGET_KINDS = ("receipt", "receipt-chain", "override-log")
+TARGET_KINDS = ("receipt", "receipt-chain", "override-log", "tool-manifest")
 ALLOWED_ALGORITHMS = (
     "ML-DSA-65",
     "ML-DSA-87",
@@ -196,14 +196,16 @@ def write_json(path: str | Path, obj: Any, mode: int | None = None) -> None:
 
 def detect_target_kind(target: Any) -> str:
     if not isinstance(target, dict):
-        raise SignerError("target must be a JSON object (a receipt, a receipt chain, or an override log)")
+        raise SignerError("target must be a JSON object (a receipt, a receipt chain, an override log, or a tool manifest)")
     if isinstance(target.get("receipts"), list):
         return "receipt-chain"
     if isinstance(target.get("records"), list):
         return "override-log"
     if "receipt_hash" in target:
         return "receipt"
-    raise SignerError("cannot detect target kind; pass --kind receipt, receipt-chain, or override-log")
+    if isinstance(target.get("tools"), list):
+        return "tool-manifest"
+    raise SignerError("cannot detect target kind; pass --kind receipt, receipt-chain, override-log, or tool-manifest")
 
 
 def target_tenant(target: dict[str, Any], kind: str) -> str | None:
@@ -339,7 +341,7 @@ def validate_sidecar_shape(sidecar: Any) -> list[str]:
     if sidecar["schema_version"] != SCHEMA_VERSION:
         errors.append('sidecar: schema_version must be "1.1-sidecar"')
     if sidecar["target_kind"] not in TARGET_KINDS:
-        errors.append("sidecar: target_kind must be receipt, receipt-chain, or override-log")
+        errors.append("sidecar: target_kind must be receipt, receipt-chain, override-log, or tool-manifest")
     if "target_schema_version" in sidecar and sidecar["target_schema_version"] != "1.0":
         errors.append('sidecar: target_schema_version must be "1.0"')
     if "tenant_id" in sidecar and not (isinstance(sidecar["tenant_id"], str) and RE_TENANT.match(sidecar["tenant_id"])):

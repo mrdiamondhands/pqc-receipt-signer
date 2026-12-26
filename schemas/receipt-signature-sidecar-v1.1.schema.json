@@ -21,11 +21,12 @@
       "const": "1.1-sidecar"
     },
     "target_kind": {
-      "description": "Which v1 file the digests cover. 'receipt' is one receipt object; 'receipt-chain' is a chain object; 'override-log' is a human override log object.",
+      "description": "Which target the digests cover. 'receipt' is one receipt object; 'receipt-chain' is a chain object; 'override-log' is a human override log object; 'tool-manifest' is an MCP tools/list result object.",
       "enum": [
         "receipt",
         "receipt-chain",
-        "override-log"
+        "override-log",
+        "tool-manifest"
       ]
     },
     "target_schema_version": {

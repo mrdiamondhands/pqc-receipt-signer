@@ -36,7 +36,7 @@ const MAX_SAFE_INT = 9007199254740991;
 const PK_LEN = 1952;
 const SK_LEN = 4032;
 const SIG_LEN = 3309;
-const TARGET_KINDS = ["receipt", "receipt-chain", "override-log"];
+const TARGET_KINDS = ["receipt", "receipt-chain", "override-log", "tool-manifest"];
 const ALLOWED_ALGORITHMS = [
   "ML-DSA-65",
   "ML-DSA-87",
@@ -268,12 +268,13 @@ const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
 
 export function detectTargetKind(target) {
   if (!isObject(target)) {
-    throw new SignerError("target must be a JSON object (a receipt, a receipt chain, or an override log)");
+    throw new SignerError("target must be a JSON object (a receipt, a receipt chain, an override log, or a tool manifest)");
   }
   if (Array.isArray(target.receipts)) return "receipt-chain";
   if (Array.isArray(target.records)) return "override-log";
   if ("receipt_hash" in target) return "receipt";
-  throw new SignerError("cannot detect target kind; pass --kind receipt, receipt-chain, or override-log");
+  if (Array.isArray(target.tools)) return "tool-manifest";
+  throw new SignerError("cannot detect target kind; pass --kind receipt, receipt-chain, override-log, or tool-manifest");
 }
 
 function targetTenant(target, kind) {
@@ -399,7 +400,7 @@ export function validateSidecarShape(sidecar) {
   if (errors.length) return errors;
   if (sidecar.schema_version !== SCHEMA_VERSION) errors.push('sidecar: schema_version must be "1.1-sidecar"');
   if (!TARGET_KINDS.includes(sidecar.target_kind)) {
-    errors.push("sidecar: target_kind must be receipt, receipt-chain, or override-log");
+    errors.push("sidecar: target_kind must be receipt, receipt-chain, override-log, or tool-manifest");
   }
   if ("target_schema_version" in sidecar && sidecar.target_schema_version !== "1.0") {
     errors.push('sidecar: target_schema_version must be "1.0"');
@@ -658,7 +659,7 @@ export function main(argv) {
     }
     if (command === "sign") {
       if (!args.target || !args["secret-key"]) throw new SignerError("sign needs --target and --secret-key");
-      if (args.kind && !TARGET_KINDS.includes(args.kind)) throw new SignerError("--kind must be receipt, receipt-chain, or override-log");
+      if (args.kind && !TARGET_KINDS.includes(args.kind)) throw new SignerError("--kind must be receipt, receipt-chain, override-log, or tool-manifest");
       const target = loadJson(args.target);
       const secret = readKeyFile(args["secret-key"], decodeSecretKey);
       const sidecar = signTarget(target, secret, {

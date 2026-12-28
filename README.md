@@ -8,6 +8,25 @@ It implements the v1.1 detached signature sidecar described in [docs/pqc-sidecar
 
 A documented human-review record, not legal advice or a certification.
 
+## Paid Services & 2027 PQC Readiness
+
+This library is free and MIT-licensed. If you want a person to review your post-quantum readiness records and prepare documentation, Hi Vibes LLC offers flat-fee paid services. Sold and billed by Hi Vibes LLC. Card checkout is card-only.
+
+| Service | Price | Checkout |
+|---|---|---|
+| PQC Readiness & Crypto-Agility Pack — Entry Screening | $495 one time (or $480.15 by Mercury ACH/wire on a written invoice) | [Pay by card · $495](https://buy.stripe.com/00w5kCa4576Tf440rp3kt3o) |
+| AI Compliance Gap Diagnostic | $695 one time (or $674.15 by Mercury ACH/wire). 100% credited within 30 days toward a later one-time pack. | [Pay by card · $695](https://buy.stripe.com/aFabJ00tv9f1cVW1vt3ks1I) |
+| PQC Readiness & Crypto-Agility Pack — Team Starter (PQC migration evidence) | $1,495 one time (or $1,450.15 by Mercury ACH/wire) | [Pay by card · $1,495](https://buy.stripe.com/dRm6oG1xz8aXcVW7TR3kt3p) |
+
+Related service pages:
+
+- [2027 Vendor PQC Readiness and Crypto-Agility Pack](https://humanintheloop.bot/verticals/2027-vendor-pqc-readiness)
+- [NIST PQC Migration Evidence](https://hivibesllc.com/pqc-migration-evidence)
+
+Custom PQC integration of $3,000 or more, and monthly retainers, are billed by written Mercury ACH/wire invoice or purchase order. Email [hivibes@agenttavern.si](mailto:hivibes@agenttavern.si).
+
+Not legal advice. These services are planning and documentation aids, not a certification.
+
 ## What it does
 
 | Command | Purpose |

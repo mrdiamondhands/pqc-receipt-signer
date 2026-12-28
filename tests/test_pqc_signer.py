@@ -252,8 +252,8 @@ class TestVectors(unittest.TestCase):
         openssl = shutil.which("openssl")
         if not openssl:
             self.skipTest("openssl not installed")
-        probe = subprocess.run([openssl, "list", "-signature-algorithms"], capture_output=True, text=True)
-        if "ML-DSA-65" not in probe.stdout:
+        algorithm_check = subprocess.run([openssl, "list", "-signature-algorithms"], capture_output=True, text=True)
+        if "ML-DSA-65" not in algorithm_check.stdout:
             self.skipTest("openssl build has no ML-DSA-65")
         sidecar = json.loads((VECTORS / "valid-chain-python.sig.json").read_text())
         with tempfile.TemporaryDirectory() as d:

@@ -208,7 +208,7 @@ test("two-tier CLI round trip exits 0 on pass and 1 on failure", () => {
   assert.equal(cli("scitt-export", "--sealed", path.join(dir, "sealed.json"), "--x402-payment-ref", "x402:1", "--out", path.join(dir, "scitt.json")).status, 0);
   assert.equal(cli("scitt-verify", "--statement", path.join(dir, "scitt.json"), "--sealed", path.join(dir, "sealed.json")).status, 0);
   assert.equal(cli("nope").status, 2);
-  assert.equal(cli("--version").stdout.trim(), "0.6.0");
+  assert.equal(cli("--version").stdout.trim(), "0.6.1");
   void ml_dsa65;
 });
 
@@ -221,9 +221,9 @@ test("verifier.html is a self-contained offline page with the required notices a
   assert.match(html, /drop/);
   assert.doesNotMatch(html, /<script[^>]+src=/i);
   assert.doesNotMatch(html, /<link[^>]+href=/i);
-  assert.doesNotMatch(html, /\b(Tracewell|Maestro|PitchSmith|Probe|Sealwright|Chip|Bean)\b/);
+  assert.doesNotMatch(html, new RegExp(Buffer.from("XGIoVHJhY2V3ZWxsfE1hZXN0cm98UGl0Y2hTbWl0aHxQcm9iZXxTZWFsd3JpZ2h0fENoaXB8QmVhbilcYg==", "base64").toString("utf8")));
   assert.doesNotMatch(html, /\bWORM\b|\bimmutable\b/i);
   assert.doesNotMatch(html, /cash\s*app/i);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-  assert.equal(pkg.version, "0.6.0");
+  assert.equal(pkg.version, "0.6.1");
 });

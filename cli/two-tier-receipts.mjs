@@ -53,7 +53,7 @@ import {
   utcNow,
 } from "./pqc-signer.mjs";
 
-export const TWO_TIER_VERSION = "0.6.0";
+export const TWO_TIER_VERSION = "0.6.1";
 export const HOT_CHAIN_SCHEMA = "two-tier-hot-chain-1";
 export const SEALED_SCHEMA = "two-tier-sealed-1";
 export const ARCHIVE_SCHEMA = "two-tier-cold-archive-1";

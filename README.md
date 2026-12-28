@@ -157,6 +157,28 @@ The helper refuses a CycloneDX file with no `cryptographic-asset` component, and
 
 Vendor capabilities change; check each vendor's current documentation. Not legal advice.
 
+## v0.6.0: Two-Tier PQC Receipts, SCITT Export, and Offline Browser Verifier
+
+**Hot path.** `cli/two-tier-receipts.mjs` builds a multi-hop sub-agent chain in which each hop stores only a 32-byte SHA-256 digest of the hop before it. Chain size grows by a constant per hop, so signature size does not multiply across a delegation chain. The head is sealed once with a hybrid Ed25519 + ML-DSA-65 (FIPS 204) signature pair, and an optional anti-rubber-stamp human review proof (`payload_hash`, `reviewer_dwell_ms`, `override_authority`) is bound into that seal. The design is aligned to the two-tier model in IETF `draft-durga-pquip-pqc-agentic-delegation-01`. That draft chains SHAKE256 digests; this profile uses SHA-256, the same hash as the v1 receipt chains, so it is an alignment and not a claim of byte-level conformance.
+
+**Cold path.** A long-horizon archival envelope over the sealed receipt, signed with a stateless hash-based SLH-DSA parameter set (NIST FIPS 205, default `SLH-DSA-SHAKE-128f`).
+
+**SCITT export.** A deterministic JSON statement, ready to serve as the payload of a COSE_Sign1 Signed Statement, that binds the sealed receipt and optional mandate or x402 payment references. Aligned to IETF `draft-romo-scitt-agentic-commerce-receipts-01`. No proprietary blockchain or ledger is used or required.
+
+**Offline browser verifier.** [verifier.html](verifier.html) is one self-contained file. Open it locally, drop in a receipt, chain, override log, sidecar, sealed two-tier chain, archive envelope, or SCITT export, and it checks the SHA-256 chain and the ML-DSA-65, Ed25519, and SLH-DSA signatures in the browser. It makes no network requests and uploads nothing.
+
+```bash
+node cli/two-tier-receipts.mjs hot-chain --hops hops.json --out chain.json
+node cli/two-tier-receipts.mjs seal --chain chain.json --ed25519-secret-key keys/ed25519.secret.pem --ml-dsa-secret-key keys/ml-dsa-65.secret.pem --out sealed.json
+node cli/two-tier-receipts.mjs verify-sealed --sealed sealed.json --trusted-ed25519-public-key keys/ed25519.public.pem --trusted-ml-dsa-public-key keys/ml-dsa-65.public.pem
+node cli/two-tier-receipts.mjs keygen-slh-dsa --out-dir keys
+node cli/two-tier-receipts.mjs archive --sealed sealed.json --slh-dsa-secret-key keys/slh-dsa-shake-128f.secret.b64 --out archive.json
+node cli/two-tier-receipts.mjs verify-archive --envelope archive.json --trusted-slh-dsa-public-key keys/slh-dsa-shake-128f.public.b64 --sealed sealed.json
+node cli/two-tier-receipts.mjs scitt-export --sealed sealed.json --mandate-ref MANDATE --x402-payment-ref PAYMENT --out scitt.json
+```
+
+SHA-256 hash-chained tamper-evident receipts (not a SEC Rule 17a-4 compliant recordkeeping archive).
+
 ## Tests
 
 ```bash

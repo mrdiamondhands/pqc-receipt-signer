@@ -1,0 +1,41 @@
+name: Publish to npm
+
+# Publishes pqc-receipt-signer to npm when a GitHub Release is published.
+# Preferred auth: npm Trusted Publishing (OIDC). On npmjs.com, open the
+# pqc-receipt-signer package settings, add a trusted publisher for GitHub
+# Actions with this repository and workflow file publish-npm.yml.
+# Fallback: add a granular npm automation token as the repository secret
+# NPM_TOKEN. No token is stored in this repository.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Test
+        run: npm test
+      - name: Check package contents
+        run: npm pack --dry-run
+      - name: Publish (Trusted Publishing, or NPM_TOKEN if configured)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then
+            unset NODE_AUTH_TOKEN
+          fi
+          npm publish --access public

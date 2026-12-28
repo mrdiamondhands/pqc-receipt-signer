@@ -6,14 +6,45 @@
   "license": "MIT",
   "author": "Hi Vibes LLC <hivibes@agenttavern.si>",
   "homepage": "https://humanintheloop.bot",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mrdiamondhands/pqc-receipt-signer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mrdiamondhands/pqc-receipt-signer/issues"
+  },
+  "keywords": [
+    "pqc",
+    "post-quantum",
+    "ml-dsa",
+    "fips-204",
+    "sha-256",
+    "receipts",
+    "tamper-evident",
+    "signature",
+    "compliance",
+    "github-action"
+  ],
   "bin": {
     "pqc-receipt-signer": "cli/pqc-signer.mjs"
   },
+  "files": [
+    "cli/",
+    "schemas/",
+    "vectors/",
+    "docs/",
+    "examples/",
+    "action.yml",
+    "llms.txt"
+  ],
   "scripts": {
     "test": "node --test tests/*.mjs"
   },
   "engines": {
     "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "dependencies": {
     "@noble/post-quantum": "0.8.1"

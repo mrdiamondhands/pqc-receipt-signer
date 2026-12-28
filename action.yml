@@ -1,0 +1,87 @@
+name: "PQC Receipt Signer"
+description: "Verify detached ML-DSA-65 post-quantum signature sidecars on tamper-evident SHA-256 receipts, receipt chains, and human-override logs."
+author: "Hi Vibes LLC"
+branding:
+  icon: "shield"
+  color: "blue"
+inputs:
+  mode:
+    description: "verify-vectors runs the bundled public test vectors (default). verify checks one target file against its detached signature sidecar."
+    required: false
+    default: "verify-vectors"
+  target:
+    description: "Path (relative to the caller repository) of the receipt, receipt-chain, or override-log JSON file. Required in verify mode."
+    required: false
+    default: ""
+  sidecar:
+    description: "Path (relative to the caller repository) of the detached .sig.json sidecar. Required in verify mode."
+    required: false
+    default: ""
+  trusted-public-key:
+    description: "Optional path to a separately published ML-DSA-65 public key (PEM or base64). Without it, the embedded key is treated as a hint only."
+    required: false
+    default: ""
+outputs:
+  result:
+    description: "PASS or FAIL for the verification that ran."
+    value: ${{ steps.run.outputs.result }}
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - name: Install action dependencies
+      shell: bash
+      run: npm ci --omit=dev --no-audit --no-fund --prefix "$GITHUB_ACTION_PATH"
+    - name: Run pqc-receipt-signer
+      id: run
+      shell: bash
+      env:
+        PQC_MODE: ${{ inputs.mode }}
+        PQC_TARGET: ${{ inputs.target }}
+        PQC_SIDECAR: ${{ inputs.sidecar }}
+        PQC_TRUSTED_KEY: ${{ inputs.trusted-public-key }}
+        CALLER_WORKSPACE: ${{ github.workspace }}
+      run: |
+        set -uo pipefail
+        CLI="$GITHUB_ACTION_PATH/cli/pqc-signer.mjs"
+        resolve() {
+          case "$1" in
+            /*) printf '%s' "$1" ;;
+            *) printf '%s' "$CALLER_WORKSPACE/$1" ;;
+          esac
+        }
+        case "$PQC_MODE" in
+          verify-vectors)
+            node "$CLI" verify-vectors
+            code=$?
+            ;;
+          verify)
+            if [ -z "$PQC_TARGET" ] || [ -z "$PQC_SIDECAR" ]; then
+              echo "::error::verify mode needs both 'target' and 'sidecar' inputs."
+              echo "result=FAIL" >> "$GITHUB_OUTPUT"
+              exit 2
+            fi
+            args=(verify --target "$(resolve "$PQC_TARGET")" --sidecar "$(resolve "$PQC_SIDECAR")")
+            if [ -n "$PQC_TRUSTED_KEY" ]; then
+              args+=(--trusted-public-key "$(resolve "$PQC_TRUSTED_KEY")")
+            fi
+            node "$CLI" "${args[@]}"
+            code=$?
+            ;;
+          *)
+            echo "::error::Unknown mode '$PQC_MODE'. Use verify-vectors or verify."
+            echo "result=FAIL" >> "$GITHUB_OUTPUT"
+            exit 2
+            ;;
+        esac
+        if [ "$code" -eq 0 ]; then
+          echo "result=PASS" >> "$GITHUB_OUTPUT"
+        else
+          echo "result=FAIL" >> "$GITHUB_OUTPUT"
+          echo "::error::pqc-receipt-signer verification did not pass (exit $code)."
+        fi
+        echo "Verification aid only; not a certification and not legal advice."
+        exit "$code"

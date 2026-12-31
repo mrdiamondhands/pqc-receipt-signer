@@ -36,7 +36,7 @@ try:
 except ImportError:  # pragma: no cover - reported at runtime
     ML_DSA_65 = None
 
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 ALGORITHM = "ML-DSA-65"
 SCHEMA_VERSION = "1.1-sidecar"
 SCOPE_NOTICE = (

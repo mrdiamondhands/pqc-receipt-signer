@@ -78,7 +78,7 @@ Binding the algorithm, key ID, and time into the signed bytes stops a signature 
 
 **Pure mode.** ML-DSA and SLH-DSA are used in their pure (non-prehash) modes with an empty context string, as the defaults in FIPS 204 and FIPS 205.
 
-**Hybrid.** For `Ed25519+ML-DSA-65`, both algorithms sign the same signed statement. `signature_b64` is the base64 of the canonical JSON `{"ed25519": "<b64>", "ml_dsa_65": "<b64>"}`, and `public_key_pem_or_b64` is the base64 of `{"ed25519": "<b64>", "ml_dsa_65": "<b64>"}`. Both signatures must verify.
+**Hybrid (legacy).** For `Ed25519+ML-DSA-65`, both algorithms sign the same signed statement. `signature_b64` is the base64 of the canonical JSON `{"ed25519": "<b64>", "ml_dsa_65": "<b64>"}`, and `public_key_pem_or_b64` is the base64 of `{"ed25519": "<b64>", "ml_dsa_65": "<b64>"}`. New receipts in this library require ML-DSA-65. Ed25519 is a legacy classical signature and is not protection. Verification of an older hybrid sidecar bases the pass/fail verdict on ML-DSA-65. The 30 December 2026 USG Follow-Up Joint Statement on Post-Quantum Cryptography names prime-field elliptic curves other than P-384 or P-521, including Ed25519, for accelerated migration: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography. This note is not a certification or an agency endorsement.
 
 ## 5. Algorithms
 
@@ -88,7 +88,7 @@ Binding the algorithm, key ID, and time into the signed bytes stops a signature 
 | `ML-DSA-87` | NIST FIPS 204 | Highest ML-DSA parameter set; matches the CNSA 2.0 signature choice |
 | `SLH-DSA-SHA2-128s` | NIST FIPS 205 | Hash-based alternative that does not rely on lattice assumptions; smaller signatures |
 | `SLH-DSA-SHA2-256s` | NIST FIPS 205 | Hash-based, higher security category |
-| `Ed25519+ML-DSA-65` | RFC 8032 + NIST FIPS 204 | Hybrid: stays sound if either the classical or the post-quantum part holds |
+| `Ed25519+ML-DSA-65` | RFC 8032 + NIST FIPS 204 | Legacy hybrid. ML-DSA-65 is the required protection. Ed25519 is classical and is not treated as protection. |
 
 SHA-256 stays the chain hash. A hash chain does not use public-key cryptography, so Shor's algorithm does not break it. The optional SHA-384 digest is offered alongside SHA-256, not instead of it.
 

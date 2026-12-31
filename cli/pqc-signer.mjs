@@ -25,7 +25,7 @@ if (!globalThis.crypto || typeof globalThis.crypto.getRandomValues !== "function
   Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
 }
 
-export const VERSION = "0.6.1";
+export const VERSION = "0.7.0";
 export const ALGORITHM = "ML-DSA-65";
 export const SCHEMA_VERSION = "1.1-sidecar";
 export const SCOPE_NOTICE =

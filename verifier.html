@@ -56,7 +56,7 @@
     </details>
     <label class="small" for="trustedMl">Optional trusted ML-DSA-65 public key (PEM or base64), delivered separately from the receipt</label>
     <textarea id="trustedMl" placeholder="-----BEGIN PUBLIC KEY-----"></textarea>
-    <label class="small" for="trustedEd">Optional trusted Ed25519 public key (PEM or base64), for hybrid and sealed two-tier receipts</label>
+    <label class="small" for="trustedEd">Optional trusted Ed25519 public key (PEM or base64), only for checking a legacy/classical Ed25519 signature</label>
     <textarea id="trustedEd"></textarea>
     <label class="small" for="trustedSlh">Optional trusted SLH-DSA public key (base64), for cold-path archive envelopes</label>
     <textarea id="trustedSlh"></textarea>
@@ -69,7 +69,7 @@
 </main>
 <footer>
   <p><strong>Scope:</strong> SHA-256 hash-chained tamper-evident receipts (not a SEC Rule 17a-4 compliant recordkeeping archive). A passing result shows that the file matches its recorded hashes and, when keys are checked, its signatures. It is not legal advice, an audit opinion, or a certification.</p>
-  <p>Privacy: this page makes no network requests. Files are read with the browser File API and checked locally. Verifier v0.6.1 &middot; Hi Vibes LLC &middot; <a href="https://humanintheloop.bot" rel="noopener">humanintheloop.bot</a></p>
+  <p>Privacy: this page makes no network requests. Files are read with the browser File API and checked locally. Verifier v0.7.0 &middot; Hi Vibes LLC &middot; <a href="https://humanintheloop.bot" rel="noopener">humanintheloop.bot</a></p>
 </footer>
 
 <script>
@@ -239,7 +239,8 @@ var HVVerify=(()=>{var Ue=Object.defineProperty;var Co=Object.getOwnPropertyDesc
   async function verifyHybridSidecar(target, sc, trustedEd, trustedMl) {
     var errors = [];
     var algos = { Ed25519: false, "ML-DSA-65": false };
-    if (sc.verification_policy !== undefined && sc.verification_policy !== "both_required") errors.push("verification_policy must be both_required");
+    var warnings = [];
+    if (sc.verification_policy !== undefined && sc.verification_policy !== "both_required" && sc.verification_policy !== "ml_dsa_required") errors.push("verification_policy must be ml_dsa_required or both_required");
     if ((await V.canonicalSha256(target)) !== sc.target_receipt_sha256) errors.push("target_receipt_sha256 does not match the canonical JSON of the target");
     var byAlg = {};
     (Array.isArray(sc.signatures) ? sc.signatures : []).forEach(function (e) {
@@ -248,17 +249,22 @@ var HVVerify=(()=>{var Ue=Object.defineProperty;var Co=Object.getOwnPropertyDesc
         byAlg[e.signature_algorithm] = e;
       } else errors.push("signature algorithm is not allowed");
     });
-    ["Ed25519", "ML-DSA-65"].forEach(function (a) { if (!byAlg[a]) errors.push("hybrid sidecar is missing the " + a + " signature"); });
-    if (!trustedEd || !trustedEd.trim()) errors.push("a trusted Ed25519 public key is required for a hybrid sidecar");
+    if (!byAlg["ML-DSA-65"]) {
+      errors.push("hybrid sidecar is missing the required ML-DSA-65 signature");
+      if (byAlg.Ed25519) warnings.push("This receipt has only an Ed25519 signature. Ed25519 is legacy classical cryptography and is not protection. ML-DSA-65 is required.");
+    }
     if (!trustedMl || !trustedMl.trim()) errors.push("a trusted ML-DSA-65 public key is required for a hybrid sidecar");
-    if (byAlg.Ed25519 && trustedEd && trustedEd.trim()) {
-      try {
-        var edPk = V.decodeEd25519Public(trustedEd);
-        if (byAlg.Ed25519.public_key_id !== (await V.keyId(edPk))) errors.push("Ed25519 public_key_id does not match the trusted Ed25519 public key");
-        var es = V.b64ToBytes(byAlg.Ed25519.signature_b64);
-        algos.Ed25519 = es.length === 64 && (await V.verifyEd25519(es, V.utf8(V.canonicalJson(hybridStatement(sc, byAlg.Ed25519))), edPk));
-      } catch (e) { errors.push("Ed25519 check: " + e.message); }
-      if (!algos.Ed25519) errors.push("Ed25519 signature did not verify");
+    if (byAlg.Ed25519) {
+      warnings.push("Ed25519 is a legacy/classical signature and is not protection. The pass/fail verdict is based on ML-DSA-65.");
+      if (trustedEd && trustedEd.trim()) {
+        try {
+          var edPk = V.decodeEd25519Public(trustedEd);
+          if (byAlg.Ed25519.public_key_id !== (await V.keyId(edPk))) warnings.push("Ed25519 public_key_id does not match the trusted Ed25519 public key");
+          var es = V.b64ToBytes(byAlg.Ed25519.signature_b64);
+          algos.Ed25519 = es.length === 64 && (await V.verifyEd25519(es, V.utf8(V.canonicalJson(hybridStatement(sc, byAlg.Ed25519))), edPk));
+        } catch (e) { warnings.push("Ed25519 check: " + e.message); }
+        if (!algos.Ed25519) warnings.push("legacy/classical Ed25519 signature did not verify");
+      } else warnings.push("legacy/classical Ed25519 signature was not checked because no trusted Ed25519 public key was supplied");
     }
     if (byAlg["ML-DSA-65"] && trustedMl && trustedMl.trim()) {
       try {
@@ -269,7 +275,7 @@ var HVVerify=(()=>{var Ue=Object.defineProperty;var Co=Object.getOwnPropertyDesc
       } catch (e) { errors.push("ML-DSA-65 check: " + e.message); }
       if (!algos["ML-DSA-65"]) errors.push("ML-DSA-65 signature did not verify");
     }
-    return { errors: errors, algorithms: algos, key_trust: "trusted-keys-required" };
+    return { errors: errors, warnings: warnings, algorithms: algos, algorithm_labels: { Ed25519: "legacy/classical", "ML-DSA-65": "required-pqc" }, key_trust: "trusted-ml-dsa-key-required" };
   }
 
   // ---------------------------------------------------------- two-tier
@@ -337,23 +343,27 @@ var HVVerify=(()=>{var Ue=Object.defineProperty;var Co=Object.getOwnPropertyDesc
       hp.forEach(function (e) { errors.push(e); });
       if ((await V.canonicalSha256(s.hitl_proof)) !== s.hitl_proof_sha256) errors.push("hitl_proof_sha256 does not match hitl_proof");
     } else if (s.hitl_proof_sha256 !== null) errors.push("hitl_proof_sha256 must be null when hitl_proof is null");
-    if (s.verification_policy !== "both_required") errors.push("verification_policy must be both_required");
+    if (s.verification_policy !== "both_required" && s.verification_policy !== "ml_dsa_required") errors.push("verification_policy must be ml_dsa_required or both_required");
     var byAlg = {};
     (Array.isArray(s.signatures) ? s.signatures : []).forEach(function (e) { if (isObj(e)) byAlg[e.signature_algorithm] = e; });
     var algos = { Ed25519: false, "ML-DSA-65": false };
-    var trust = "trusted-keys-required";
-    if (!trustedEd || !trustedEd.trim()) errors.push("a trusted Ed25519 public key is required to verify a sealed two-tier chain");
+    var trust = "trusted-ml-dsa-key-required";
     if (!trustedMl || !trustedMl.trim()) errors.push("a trusted ML-DSA-65 public key is required to verify a sealed two-tier chain");
-    if (!byAlg.Ed25519) errors.push("sealed receipt is missing the Ed25519 signature");
-    if (!byAlg["ML-DSA-65"]) errors.push("sealed receipt is missing the ML-DSA-65 signature");
-    if (byAlg.Ed25519 && trustedEd && trustedEd.trim()) {
-      try {
-        var edPk = V.decodeEd25519Public(trustedEd);
-        if (byAlg.Ed25519.public_key_id !== (await V.keyId(edPk))) errors.push("Ed25519 public_key_id does not match the trusted Ed25519 public key");
-        var es = V.b64ToBytes(byAlg.Ed25519.signature_b64);
-        algos.Ed25519 = es.length === 64 && (await V.verifyEd25519(es, V.utf8(V.canonicalJson(sealStatement(s, byAlg.Ed25519))), edPk));
-      } catch (e) { errors.push("Ed25519 check: " + e.message); }
-      if (!algos.Ed25519) errors.push("Ed25519 signature did not verify");
+    if (!byAlg["ML-DSA-65"]) {
+      errors.push("sealed receipt is missing the required ML-DSA-65 signature");
+      if (byAlg.Ed25519) warnings.push("This receipt has only an Ed25519 signature. Ed25519 is legacy classical cryptography and is not protection. ML-DSA-65 is required.");
+    }
+    if (byAlg.Ed25519) {
+      warnings.push("Ed25519 is a legacy/classical signature and is not protection. The pass/fail verdict is based on ML-DSA-65 and the SHA-256 chain.");
+      if (trustedEd && trustedEd.trim()) {
+        try {
+          var edPk = V.decodeEd25519Public(trustedEd);
+          if (byAlg.Ed25519.public_key_id !== (await V.keyId(edPk))) warnings.push("Ed25519 public_key_id does not match the trusted Ed25519 public key");
+          var es = V.b64ToBytes(byAlg.Ed25519.signature_b64);
+          algos.Ed25519 = es.length === 64 && (await V.verifyEd25519(es, V.utf8(V.canonicalJson(sealStatement(s, byAlg.Ed25519))), edPk));
+        } catch (e) { warnings.push("Ed25519 check: " + e.message); }
+        if (!algos.Ed25519) warnings.push("legacy/classical Ed25519 signature did not verify");
+      } else warnings.push("legacy/classical Ed25519 signature was not checked because no trusted Ed25519 public key was supplied");
     }
     if (byAlg["ML-DSA-65"] && trustedMl && trustedMl.trim()) {
       try {
@@ -364,7 +374,7 @@ var HVVerify=(()=>{var Ue=Object.defineProperty;var Co=Object.getOwnPropertyDesc
       } catch (e) { errors.push("ML-DSA-65 check: " + e.message); }
       if (!algos["ML-DSA-65"]) errors.push("ML-DSA-65 signature did not verify");
     }
-    return { kind: "sealed two-tier chain", errors: errors, warnings: warnings, count: hot.count, head: s.head_digest, algorithms: algos, hitl: hitl, key_trust: trust };
+    return { kind: "sealed two-tier chain", errors: errors, warnings: warnings, count: hot.count, head: s.head_digest, algorithms: algos, algorithm_labels: { Ed25519: "legacy/classical", "ML-DSA-65": "required-pqc" }, hitl: hitl, key_trust: trust };
   }
 
   async function verifyArchive(env, sealedList, trustedSlh) {
@@ -474,7 +484,7 @@ var HVVerify=(()=>{var Ue=Object.defineProperty;var Co=Object.getOwnPropertyDesc
           if (!match) rep = { kind: kind === "hybrid-sidecar" ? "hybrid signature sidecar" : "ML-DSA-65 signature sidecar", errors: ["Drop the signed target file (receipt, chain, override log, or tool manifest) together with this sidecar."], warnings: [] };
           else {
             var sr = kind === "hybrid-sidecar" ? await verifyHybridSidecar(match.value, p.value, trustedEd, trustedMl) : await verifyMlDsaSidecar(match.value, p.value, trustedMl, []);
-            rep = { kind: (kind === "hybrid-sidecar" ? "hybrid Ed25519 + ML-DSA-65 sidecar" : "ML-DSA-65 signature sidecar") + " over " + match.name, errors: sr.errors, warnings: [], algorithms: sr.algorithms, key_trust: sr.key_trust };
+            rep = { kind: (kind === "hybrid-sidecar" ? "ML-DSA-65 sidecar" : "ML-DSA-65 signature sidecar") + " over " + match.name, errors: sr.errors, warnings: sr.warnings || [], algorithms: sr.algorithms, algorithm_labels: sr.algorithm_labels, key_trust: sr.key_trust };
             if (kind === "mldsa-sidecar" && !(trustedMl && trustedMl.trim())) rep.warnings.push("No trusted ML-DSA-65 public key was supplied. The key inside the sidecar is only a hint; compare it with a key published or delivered separately.");
           }
         } else rep = { kind: "unrecognized JSON", errors: ["This file is not a recognized receipt, chain, sidecar, sealed chain, archive envelope, or SCITT export."], warnings: [] };

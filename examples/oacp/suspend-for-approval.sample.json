@@ -17,6 +17,6 @@
   },
   "original_integrity": {
     "algorithm": "HMAC-SHA256",
-    "note": "Synthetic example. The OACP reference implementation signs with a shared HMAC-SHA256 key; this record adds a detached hybrid Ed25519 + ML-DSA-65 sidecar that a third party can verify with public keys."
+    "note": "Synthetic example. The OACP reference implementation signs with a shared HMAC-SHA256 key; this record adds a detached ML-DSA-65 sidecar that a third party can verify with public keys."
   }
 }

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * hybrid-gap-closers: detached hybrid Ed25519 + NIST FIPS 204 ML-DSA-65 sidecars
+ * hybrid-gap-closers: detached NIST FIPS 204 ML-DSA-65 sidecars
  * for (1) CycloneDX CBOM in-toto attestations and (2) human-approval decisions
  * such as an Open Agent Control Plane (OACP) SUSPEND_FOR_APPROVAL resolution.
  *
- * The sidecar follows the 1.2-hybrid-sidecar layout used by the hosted
- * hi-vibes-compliance-mcp v0.5.0 verifier: each signature entry signs the
- * canonical JSON of {schema_version, target_kind, target_schema_version,
+ * The sidecar follows the 1.2-hybrid-sidecar layout: each signature entry signs
+ * the canonical JSON of {schema_version, target_kind, target_schema_version,
  * target_receipt_sha256, signature_algorithm, public_key_id, signed_at_utc}.
- * Both signatures are always required here (verification_policy "both_required").
+ * ML-DSA-65 is required. Ed25519 is a legacy classical add-on, off by default,
+ * and is not protection. Signing fails if ML-DSA-65 is unavailable.
  *
  * Ed25519 uses node:crypto. ML-DSA-65 uses @noble/post-quantum, the same
  * library as cli/pqc-signer.mjs. The existing v1.1 ML-DSA-65 CLI is unchanged.
@@ -17,10 +17,12 @@
  *   keygen-ed25519 --out-dir DIR [--name ed25519]
  *   cbom-attest    --cbom FILE --out FILE
  *   sign           --target FILE --kind cbom-attestation|human-approval
- *                  --ed25519-secret-key FILE --ml-dsa-secret-key FILE
+ *                  --ml-dsa-secret-key FILE
+ *                  [--legacy-ed25519 --ed25519-secret-key FILE]
  *                  [--out FILE] [--signed-at YYYY-MM-DDTHH:MM:SSZ]
  *   verify         --target FILE --sidecar FILE
- *                  --trusted-ed25519-public-key FILE --trusted-ml-dsa-public-key FILE
+ *                  --trusted-ml-dsa-public-key FILE
+ *                  [--trusted-ed25519-public-key FILE] [--strict]
  *
  * Exit codes: 0 pass, 1 verification failed, 2 input or usage error.
  *
@@ -32,7 +34,12 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
+let ml_dsa65 = null;
+try {
+  ({ ml_dsa65 } = await import("@noble/post-quantum/ml-dsa.js"));
+} catch {
+  ml_dsa65 = null;
+}
 
 import {
   SignerError,
@@ -45,6 +52,20 @@ import {
 } from "./pqc-signer.mjs";
 
 export const HYBRID_SCHEMA_VERSION = "1.2-hybrid-sidecar";
+export const VERIFICATION_POLICY = "ml_dsa_required";
+export const LEGACY_VERIFICATION_POLICY = "both_required";
+export const ED25519_LEGACY_LABEL = "legacy/classical";
+export const ED25519_LEGACY_WARNING =
+  "Ed25519 is a legacy classical signature and is not protection. The pass/fail verdict is based on ML-DSA-65 and the SHA-256 digest.";
+export const ED25519_ONLY_WARNING =
+  "This receipt has only an Ed25519 signature. Ed25519 is legacy classical cryptography and is not protection. ML-DSA-65 is required.";
+
+function requireMlDsa65() {
+  if (!ml_dsa65 || typeof ml_dsa65.sign !== "function" || typeof ml_dsa65.getPublicKey !== "function") {
+    throw new SignerError("ML-DSA-65 is unavailable; signing refuses to fall back to Ed25519-only");
+  }
+  return ml_dsa65;
+}
 export const HYBRID_KINDS = ["cbom-attestation", "human-approval"];
 export const INTOTO_STATEMENT_TYPE = "https://in-toto.io/Statement/v1";
 export const CYCLONEDX_PREDICATE_TYPE = "https://cyclonedx.org/bom";
@@ -230,7 +251,9 @@ function statement(sidecar, entry) {
   };
 }
 
-export function signHybrid(target, edSecretKey, mlDsaSecretKey, opts = {}) {
+export function signHybrid(target, mlDsaSecretKey, opts = {}) {
+  const mldsa = requireMlDsa65();
+  if (!mlDsaSecretKey) throw new SignerError("ML-DSA-65 secret key is required; signing refuses to fall back to Ed25519-only");
   const kind = opts.kind || detectHybridKind(target);
   if (!HYBRID_KINDS.includes(kind)) throw new SignerError("--kind must be cbom-attestation or human-approval");
   const detected = detectHybridKind(target);
@@ -239,37 +262,48 @@ export function signHybrid(target, edSecretKey, mlDsaSecretKey, opts = {}) {
   if (problems.length) throw new SignerError(problems.join("; "));
   const when = opts.signedAt || utcNow();
   if (!validTime(when)) throw new SignerError("signed_at_utc must be a real UTC time YYYY-MM-DDTHH:MM:SSZ");
+  if (opts.legacyEd25519 && !opts.ed25519SecretKey) throw new SignerError("--legacy-ed25519 needs an Ed25519 secret key");
 
-  const edPublic = crypto.createPublicKey(edSecretKey);
-  const mlPk = ml_dsa65.getPublicKey(mlDsaSecretKey);
+  const mlPk = mldsa.getPublicKey(mlDsaSecretKey);
+  const signatures = [];
+  if (opts.legacyEd25519 || opts.ed25519SecretKey) {
+    const edPublic = crypto.createPublicKey(opts.ed25519SecretKey);
+    signatures.push({ signature_algorithm: "Ed25519", public_key_id: ed25519PublicKeyId(edPublic) });
+  }
+  signatures.push({ signature_algorithm: "ML-DSA-65", public_key_id: publicKeyIdFor(mlPk) });
   const sidecar = {
     schema_version: HYBRID_SCHEMA_VERSION,
     target_kind: kind,
     target_schema_version: targetSchemaVersion(target, kind),
     target_receipt_sha256: sha256Hex(canonicalBytes(target)),
     signed_at_utc: when,
-    verification_policy: "both_required",
-    signatures: [
-      { signature_algorithm: "Ed25519", public_key_id: ed25519PublicKeyId(edPublic) },
-      { signature_algorithm: "ML-DSA-65", public_key_id: publicKeyIdFor(mlPk) },
-    ],
+    verification_policy: VERIFICATION_POLICY,
+    signatures,
     scope_notice: SCOPE_NOTICE,
   };
-  const edMsg = canonicalBytes(statement(sidecar, sidecar.signatures[0]));
-  sidecar.signatures[0].signature_b64 = crypto.sign(null, Buffer.from(edMsg), edSecretKey).toString("base64");
-  const pqMsg = canonicalBytes(statement(sidecar, sidecar.signatures[1]));
-  sidecar.signatures[1].signature_b64 = Buffer.from(ml_dsa65.sign(pqMsg, mlDsaSecretKey)).toString("base64");
+  for (const entry of sidecar.signatures) {
+    const msg = canonicalBytes(statement(sidecar, entry));
+    if (entry.signature_algorithm === "Ed25519") {
+      entry.signature_b64 = crypto.sign(null, Buffer.from(msg), opts.ed25519SecretKey).toString("base64");
+    } else {
+      entry.signature_b64 = Buffer.from(mldsa.sign(msg, mlDsaSecretKey)).toString("base64");
+    }
+  }
   return sidecar;
 }
 
-export function verifyHybrid(target, sidecar, trustedEd25519Public, trustedMlDsaPublic) {
+export function verifyHybrid(target, sidecar, trustedEd25519Public, trustedMlDsaPublic, opts = {}) {
   const errors = [];
+  const warnings = [];
+  const strict = Boolean(opts.strict);
   const report = {
     result: "FAIL",
     schema_version: isObject(sidecar) ? sidecar.schema_version ?? null : null,
-    verification_policy: "both_required",
+    verification_policy: isObject(sidecar) ? sidecar.verification_policy ?? VERIFICATION_POLICY : VERIFICATION_POLICY,
     algorithms: { Ed25519: false, "ML-DSA-65": false },
+    algorithm_labels: { Ed25519: ED25519_LEGACY_LABEL, "ML-DSA-65": "required-pqc" },
     errors,
+    warnings,
   };
   if (!isObject(sidecar)) {
     errors.push("sidecar must be a JSON object");
@@ -285,7 +319,9 @@ export function verifyHybrid(target, sidecar, trustedEd25519Public, trustedMlDsa
   if (!HYBRID_KINDS.includes(sidecar.target_kind)) errors.push("target_kind must be cbom-attestation or human-approval");
   if (typeof sidecar.target_receipt_sha256 !== "string" || !RE_SHA256.test(sidecar.target_receipt_sha256)) errors.push("target_receipt_sha256 is invalid");
   if (!validTime(sidecar.signed_at_utc)) errors.push("signed_at_utc is invalid");
-  if ("verification_policy" in sidecar && sidecar.verification_policy !== "both_required") errors.push("this helper requires verification_policy both_required");
+  if ("verification_policy" in sidecar && ![VERIFICATION_POLICY, LEGACY_VERIFICATION_POLICY].includes(sidecar.verification_policy)) {
+    errors.push("verification_policy must be ml_dsa_required or both_required");
+  }
   if ("scope_notice" in sidecar && sidecar.scope_notice !== SCOPE_NOTICE) errors.push("scope_notice does not match the required text");
   if (!Array.isArray(sidecar.signatures)) errors.push("signatures must be an array");
   if (errors.length) return report;
@@ -312,32 +348,48 @@ export function verifyHybrid(target, sidecar, trustedEd25519Public, trustedMlDsa
     if (typeof entry.signature_b64 !== "string" || typeof entry.public_key_id !== "string") { errors.push("signature entry is missing fields"); continue; }
     byAlg[entry.signature_algorithm] = entry;
   }
-  for (const alg of ["Ed25519", "ML-DSA-65"]) if (!byAlg[alg]) errors.push("hybrid sidecar is missing the " + alg + " signature");
+  if (!byAlg["ML-DSA-65"]) {
+    errors.push("hybrid sidecar is missing the required ML-DSA-65 signature");
+    if (byAlg.Ed25519) warnings.push(ED25519_ONLY_WARNING);
+    if (strict) errors.push("strict mode rejects a receipt that has no ML-DSA-65 signature");
+  }
 
-  if (!trustedEd25519Public) errors.push("a trusted Ed25519 public key is required");
   if (!trustedMlDsaPublic) errors.push("a trusted ML-DSA-65 public key is required");
 
-  if (byAlg.Ed25519 && trustedEd25519Public) {
-    if (byAlg.Ed25519.public_key_id !== ed25519PublicKeyId(trustedEd25519Public)) errors.push("Ed25519 public_key_id does not match the trusted Ed25519 public key");
-    try {
-      const sig = Buffer.from(byAlg.Ed25519.signature_b64, "base64");
-      report.algorithms.Ed25519 = sig.length === 64 && crypto.verify(null, Buffer.from(canonicalBytes(statement(sidecar, byAlg.Ed25519))), trustedEd25519Public, sig);
-    } catch {
-      report.algorithms.Ed25519 = false;
+  if (byAlg.Ed25519) {
+    warnings.push(ED25519_LEGACY_WARNING);
+    if (!trustedEd25519Public) {
+      warnings.push("Ed25519 is present as a legacy/classical signature and was not checked because no trusted Ed25519 public key was supplied");
+      if (strict) errors.push("strict mode requires a trusted Ed25519 public key when a legacy Ed25519 signature is present");
+    } else {
+      if (byAlg.Ed25519.public_key_id !== ed25519PublicKeyId(trustedEd25519Public)) {
+        const msg = "Ed25519 public_key_id does not match the trusted Ed25519 public key";
+        warnings.push(msg);
+        if (strict) errors.push(msg);
+      }
+      try {
+        const sig = Buffer.from(byAlg.Ed25519.signature_b64, "base64");
+        report.algorithms.Ed25519 = sig.length === 64 && crypto.verify(null, Buffer.from(canonicalBytes(statement(sidecar, byAlg.Ed25519))), trustedEd25519Public, sig);
+      } catch {
+        report.algorithms.Ed25519 = false;
+      }
+      if (!report.algorithms.Ed25519) {
+        warnings.push("legacy/classical Ed25519 signature did not verify");
+        if (strict) errors.push("strict mode: legacy/classical Ed25519 signature did not verify");
+      }
     }
-    if (!report.algorithms.Ed25519) errors.push("Ed25519 signature did not verify");
   }
   if (byAlg["ML-DSA-65"] && trustedMlDsaPublic) {
     if (byAlg["ML-DSA-65"].public_key_id !== publicKeyIdFor(trustedMlDsaPublic)) errors.push("ML-DSA-65 public_key_id does not match the trusted ML-DSA-65 public key");
     try {
       const sig = new Uint8Array(Buffer.from(byAlg["ML-DSA-65"].signature_b64, "base64"));
-      report.algorithms["ML-DSA-65"] = ml_dsa65.verify(sig, canonicalBytes(statement(sidecar, byAlg["ML-DSA-65"])), trustedMlDsaPublic) === true;
+      report.algorithms["ML-DSA-65"] = ml_dsa65 && ml_dsa65.verify(sig, canonicalBytes(statement(sidecar, byAlg["ML-DSA-65"])), trustedMlDsaPublic) === true;
     } catch {
       report.algorithms["ML-DSA-65"] = false;
     }
     if (!report.algorithms["ML-DSA-65"]) errors.push("ML-DSA-65 signature did not verify");
   }
-  report.result = errors.length === 0 && report.algorithms.Ed25519 && report.algorithms["ML-DSA-65"] ? "PASS" : "FAIL";
+  report.result = errors.length === 0 && report.algorithms["ML-DSA-65"] ? "PASS" : "FAIL";
   return report;
 }
 
@@ -379,11 +431,13 @@ export function main(argv) {
     }
     if (command === "sign") {
       const target = loadJson(need(args, "target"));
-      const ed = loadEd25519Secret(need(args, "ed25519-secret-key"));
       const ml = decodeSecretKey(fs.readFileSync(need(args, "ml-dsa-secret-key"), "utf8"));
-      const sidecar = signHybrid(target, ed, ml, {
+      const legacy = args["legacy-ed25519"] === true;
+      const sidecar = signHybrid(target, ml, {
         kind: typeof args.kind === "string" ? args.kind : undefined,
         signedAt: typeof args["signed-at"] === "string" ? args["signed-at"] : undefined,
+        legacyEd25519: legacy,
+        ed25519SecretKey: legacy ? loadEd25519Secret(need(args, "ed25519-secret-key")) : undefined,
       });
       const out = typeof args.out === "string" ? args.out : args.target + ".hybrid.sig.json";
       writeJson(out, sidecar);
@@ -393,9 +447,9 @@ export function main(argv) {
     if (command === "verify") {
       const target = loadJson(need(args, "target"));
       const sidecar = loadJson(need(args, "sidecar"));
-      const ed = loadEd25519Public(need(args, "trusted-ed25519-public-key"));
+      const ed = typeof args["trusted-ed25519-public-key"] === "string" ? loadEd25519Public(args["trusted-ed25519-public-key"]) : null;
       const ml = decodePublicKey(fs.readFileSync(need(args, "trusted-ml-dsa-public-key"), "utf8"));
-      const report = verifyHybrid(target, sidecar, ed, ml);
+      const report = verifyHybrid(target, sidecar, ed, ml, { strict: args.strict === true });
       console.log(JSON.stringify(report, null, 2));
       return report.result === "PASS" ? 0 : 1;
     }

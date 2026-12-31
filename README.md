@@ -120,29 +120,40 @@ Canonical JSON is the v1 rule set: UTF-8, object keys sorted by Unicode code poi
 Discovery tools such as [`cdxgen`](https://github.com/cdxgen/cdxgen) (`--policy cnsa-2.0`) and [IBM CBOMkit](https://github.com/cbomkit/cbomkit) produce a CycloneDX Cryptography Bill of Materials (CBOM). A CBOM lists the cryptography in use, but on its own it carries no signature that a reviewer can check later. `cli/hybrid-gap-closers.mjs` closes that step:
 
 1. `cbom-attest` wraps the CBOM as an [in-toto Statement v1](https://github.com/in-toto/attestation/blob/main/spec/predicates/cyclonedx.md) with `predicateType` `https://cyclonedx.org/bom`. The subject digest is SHA-256 over the canonical JSON of the CBOM.
-2. `sign` writes a detached `1.2-hybrid-sidecar` with two signatures, **Ed25519** and **NIST FIPS 204 ML-DSA-65**. Both must verify (`both_required`).
-3. `verify` recomputes the CBOM digest, checks the subject digest, and checks both signatures against public keys the reviewer already trusts.
+2. `sign` writes a detached sidecar whose required signature is **NIST FIPS 204 ML-DSA-65**. Signing fails if ML-DSA-65 is unavailable. There is no silent fallback to Ed25519-only.
+3. `verify` recomputes the CBOM digest, checks the subject digest, and checks the ML-DSA-65 signature against a public key the reviewer already trusts. Pass/fail is based on ML-DSA-65 and the SHA-256 digest.
 
-The same helper signs a resolved human-approval decision, for example an Open Agent Control Plane (OACP) `SUSPEND_FOR_APPROVAL` decision after a named person approved or rejected it. The OACP v0.1 reference implementation signs with a shared HMAC-SHA256 key, which anyone holding that key can also forge. A hybrid sidecar can be checked by a third party using only public keys, and the ML-DSA-65 half stays verifiable after classical signatures are deprecated.
+The same helper signs a resolved human-approval decision, for example an Open Agent Control Plane (OACP) `SUSPEND_FOR_APPROVAL` decision after a named person approved or rejected it. The OACP v0.1 reference implementation signs with a shared HMAC-SHA256 key, which anyone holding that key can also forge. An ML-DSA-65 sidecar can be checked by a third party using only public keys.
+
+Ed25519 is a legacy classical algorithm. The 30 December 2026 USG Follow-Up Joint Statement on Post-Quantum Cryptography from ODNI, ONCD, NSA, CISA, and NIST names prime-field elliptic curves other than P-384 or P-521, including ECDSA P-256 and Ed25519, for accelerated migration ([NIST copy of the statement](https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography); [CyberScoop coverage](https://cyberscoop.com/federal-agencies-warn-mitigate-encryption-algorithms-post-quantum-immediately/)). This library does not treat Ed25519 as protection. New receipts omit Ed25519 unless `--legacy-ed25519` is set for compatibility. Older hybrid receipts still verify when ML-DSA-65 and the digest check pass; the Ed25519 leg is labeled `legacy/classical`. A receipt with only an Ed25519 signature fails, with a warning. `--strict` also fails a hybrid receipt whose legacy Ed25519 leg is missing or does not verify. This is not a certification or an agency endorsement.
 
 ```bash
 # Keys (keep secret keys offline; never commit them)
-node cli/hybrid-gap-closers.mjs keygen-ed25519 --out-dir keys
 node cli/pqc-signer.mjs keygen --out-dir keys
+python3 cli/pqc_signer.py keygen --out-dir keys
 
-# CBOM -> in-toto attestation -> hybrid sidecar -> verify
+# CBOM -> in-toto attestation -> ML-DSA-65 sidecar -> verify
 node cli/hybrid-gap-closers.mjs cbom-attest --cbom examples/cbom/cyclonedx-1.6-cbom.sample.json --out cbom.intoto.json
 node cli/hybrid-gap-closers.mjs sign --target cbom.intoto.json --kind cbom-attestation \
-  --ed25519-secret-key keys/ed25519.secret.pem --ml-dsa-secret-key keys/ml-dsa-65.secret.pem
+  --ml-dsa-secret-key keys/ml-dsa-65.secret.pem
 node cli/hybrid-gap-closers.mjs verify --target cbom.intoto.json --sidecar cbom.intoto.json.hybrid.sig.json \
-  --trusted-ed25519-public-key keys/ed25519.public.pem --trusted-ml-dsa-public-key keys/ml-dsa-65.public.pem
+  --trusted-ml-dsa-public-key keys/ml-dsa-65.public.pem
+python3 cli/hybrid_gap_closers.py sign --target cbom.intoto.json --kind cbom-attestation \
+  --ml-dsa-secret-key keys/ml-dsa-65.secret.pem
+python3 cli/hybrid_gap_closers.py verify --target cbom.intoto.json --sidecar cbom.intoto.json.hybrid.sig.json \
+  --trusted-ml-dsa-public-key keys/ml-dsa-65.public.pem
+
+# Optional legacy Ed25519 add-on, for compatibility only. It is not protection.
+node cli/hybrid-gap-closers.mjs keygen-ed25519 --out-dir keys
+node cli/hybrid-gap-closers.mjs sign --target cbom.intoto.json --kind cbom-attestation \
+  --ml-dsa-secret-key keys/ml-dsa-65.secret.pem --legacy-ed25519 --ed25519-secret-key keys/ed25519.secret.pem
 
 # Human approval decision (OACP SUSPEND_FOR_APPROVAL resolved by a named reviewer)
 node cli/hybrid-gap-closers.mjs sign --target examples/oacp/suspend-for-approval.sample.json --kind human-approval \
-  --ed25519-secret-key keys/ed25519.secret.pem --ml-dsa-secret-key keys/ml-dsa-65.secret.pem
+  --ml-dsa-secret-key keys/ml-dsa-65.secret.pem
 node cli/hybrid-gap-closers.mjs verify --target examples/oacp/suspend-for-approval.sample.json \
   --sidecar examples/oacp/suspend-for-approval.sample.json.hybrid.sig.json \
-  --trusted-ed25519-public-key keys/ed25519.public.pem --trusted-ml-dsa-public-key keys/ml-dsa-65.public.pem
+  --trusted-ml-dsa-public-key keys/ml-dsa-65.public.pem
 ```
 
 The helper refuses a CycloneDX file with no `cryptographic-asset` component, and refuses an approval decision that no named person has resolved yet. The existing v1.1 ML-DSA-65 CLI and its vectors are unchanged.
@@ -150,27 +161,30 @@ The helper refuses a CycloneDX file with no `cryptographic-asset` component, and
 | | Discovery-only PQC scanners | Enterprise PQC platforms (Keyfactor, SandboxAQ, PQShield) | `pqc-receipt-signer` + CBOM helper |
 |---|---|---|---|
 | Finds quantum-vulnerable crypto | Yes | Yes | Uses your cdxgen / CBOMkit CBOM |
-| Working signing code you can run today | Usually no | Sold as a platform | Yes: Ed25519 + ML-DSA-65 hybrid sidecars |
-| Signed, checkable record of the CBOM | No | Varies by contract | Yes: in-toto CycloneDX attestation + hybrid sidecar |
-| Human-approval decisions | No | Varies | Yes: hybrid sidecar on resolved approvals |
+| Working signing code you can run today | Usually no | Sold as a platform | Yes: ML-DSA-65 sidecars, with optional legacy Ed25519 |
+| Signed, checkable record of the CBOM | No | Varies by contract | Yes: in-toto CycloneDX attestation + ML-DSA-65 sidecar |
+| Human-approval decisions | No | Varies | Yes: ML-DSA-65 sidecar on resolved approvals |
 | Price | Free / open source | "Contact sales" | Free MIT library; flat-fee review packs at $495, $695, and $1,495 by card |
 
 Vendor capabilities change; check each vendor's current documentation. Not legal advice.
 
 ## v0.6.0: Two-Tier PQC Receipts, SCITT Export, and Offline Browser Verifier
 
-**Hot path.** `cli/two-tier-receipts.mjs` builds a multi-hop sub-agent chain in which each hop stores only a 32-byte SHA-256 digest of the hop before it. Chain size grows by a constant per hop, so signature size does not multiply across a delegation chain. The head is sealed once with a hybrid Ed25519 + ML-DSA-65 (FIPS 204) signature pair, and an optional anti-rubber-stamp human review proof (`payload_hash`, `reviewer_dwell_ms`, `override_authority`) is bound into that seal. The design is aligned to the two-tier model in IETF `draft-durga-pquip-pqc-agentic-delegation-01`. That draft chains SHAKE256 digests; this profile uses SHA-256, the same hash as the v1 receipt chains, so it is an alignment and not a claim of byte-level conformance.
+**Hot path.** `cli/two-tier-receipts.mjs` and `cli/two_tier_receipts.py` build a multi-hop sub-agent chain in which each hop stores only a 32-byte SHA-256 digest of the hop before it. Chain size grows by a constant per hop, so signature size does not multiply across a delegation chain. The head is sealed once with a required ML-DSA-65 (FIPS 204) signature, and an optional anti-rubber-stamp human review proof (`payload_hash`, `reviewer_dwell_ms`, `override_authority`) is bound into that seal. Ed25519 is off unless `--legacy-ed25519` is set. The design is aligned to the two-tier model in IETF `draft-durga-pquip-pqc-agentic-delegation-01`. That draft chains SHAKE256 digests; this profile uses SHA-256, the same hash as the v1 receipt chains, so it is an alignment and not a claim of byte-level conformance.
 
 **Cold path.** A long-horizon archival envelope over the sealed receipt, signed with a stateless hash-based SLH-DSA parameter set (NIST FIPS 205, default `SLH-DSA-SHAKE-128f`).
 
 **SCITT export.** A deterministic JSON statement, ready to serve as the payload of a COSE_Sign1 Signed Statement, that binds the sealed receipt and optional mandate or x402 payment references. Aligned to IETF `draft-romo-scitt-agentic-commerce-receipts-01`. No proprietary blockchain or ledger is used or required.
 
-**Offline browser verifier.** [verifier.html](verifier.html) is one self-contained file. Open it locally, drop in a receipt, chain, override log, sidecar, sealed two-tier chain, archive envelope, or SCITT export, and it checks the SHA-256 chain and the ML-DSA-65, Ed25519, and SLH-DSA signatures in the browser. It makes no network requests and uploads nothing.
+**Offline browser verifier.** [verifier.html](verifier.html) is one self-contained file. Open it locally, drop in a receipt, chain, override log, sidecar, sealed two-tier chain, archive envelope, or SCITT export, and it checks the SHA-256 chain and the ML-DSA-65 and SLH-DSA signatures in the browser. A legacy Ed25519 signature is labeled classical and is not the pass/fail verdict. It makes no network requests and uploads nothing.
 
 ```bash
 node cli/two-tier-receipts.mjs hot-chain --hops hops.json --out chain.json
-node cli/two-tier-receipts.mjs seal --chain chain.json --ed25519-secret-key keys/ed25519.secret.pem --ml-dsa-secret-key keys/ml-dsa-65.secret.pem --out sealed.json
-node cli/two-tier-receipts.mjs verify-sealed --sealed sealed.json --trusted-ed25519-public-key keys/ed25519.public.pem --trusted-ml-dsa-public-key keys/ml-dsa-65.public.pem
+python3 cli/two_tier_receipts.py hot-chain --hops hops.json --out chain.json
+node cli/two-tier-receipts.mjs seal --chain chain.json --ml-dsa-secret-key keys/ml-dsa-65.secret.pem --out sealed.json
+python3 cli/two_tier_receipts.py seal --chain chain.json --ml-dsa-secret-key keys/ml-dsa-65.secret.pem --out sealed.json
+node cli/two-tier-receipts.mjs verify-sealed --sealed sealed.json --trusted-ml-dsa-public-key keys/ml-dsa-65.public.pem
+python3 cli/two_tier_receipts.py verify-sealed --sealed sealed.json --trusted-ml-dsa-public-key keys/ml-dsa-65.public.pem
 node cli/two-tier-receipts.mjs keygen-slh-dsa --out-dir keys
 node cli/two-tier-receipts.mjs archive --sealed sealed.json --slh-dsa-secret-key keys/slh-dsa-shake-128f.secret.b64 --out archive.json
 node cli/two-tier-receipts.mjs verify-archive --envelope archive.json --trusted-slh-dsa-public-key keys/slh-dsa-shake-128f.public.b64 --sealed sealed.json

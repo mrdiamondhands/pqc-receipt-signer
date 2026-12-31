@@ -16,7 +16,10 @@ SHA-256 hash-chained tamper-evident receipts with optional detached post-quantum
 - Algorithm: ML-DSA-65 (NIST FIPS 204), pure mode, empty context
 - Node.js: @noble/post-quantum 0.8.1 (MIT), real ML-DSA-65 keygen, sign, verify
 - Python: dilithium-py 1.5.1 (MIT), vendored in vendor/, real ML-DSA-65 keygen, sign, verify
-- Other v1.1 algorithms (ML-DSA-87, SLH-DSA, Ed25519+ML-DSA-65) are not implemented in this release
+- Other v1.1 algorithms (ML-DSA-87, SLH-DSA, Ed25519+ML-DSA-65) are not implemented in the v1.1 sidecar CLI
+- Two-tier receipts and CBOM / human-approval sidecars require ML-DSA-65. Ed25519 is legacy, off by default, and is not protection
+- 30 December 2026 USG Follow-Up Joint Statement on Post-Quantum Cryptography: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography
+- Not a certification or an agency endorsement
 
 ## Format
 

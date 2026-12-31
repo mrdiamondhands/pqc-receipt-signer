@@ -6,7 +6,8 @@
  *    a multi-hop sub-agent chain where every hop carries only a 32-byte digest
  *    of the hop before it. The chain stays a constant 32 bytes per hop, so
  *    signature size does not multiply across hops. The head of the chain is
- *    sealed once with a hybrid Ed25519 + ML-DSA-65 (FIPS 204) signature pair.
+ *    sealed once with a required NIST FIPS 204 ML-DSA-65 signature. Ed25519 is
+ *    a legacy classical add-on, off by default, and is not protection.
  *    This profile uses SHA-256 digests, the same hash as the v1 receipt chains.
  *    The draft's own wire profile chains SHAKE256 digests, so this is an
  *    alignment, not a claim of byte-level conformance to the draft.
@@ -25,8 +26,8 @@
  *
  * Commands:
  *   hot-chain      --hops FILE [--out FILE]
- *   seal           --chain FILE --ed25519-secret-key FILE --ml-dsa-secret-key FILE [--hitl FILE] [--out FILE] [--signed-at T]
- *   verify-sealed  --sealed FILE --trusted-ed25519-public-key FILE --trusted-ml-dsa-public-key FILE
+ *   seal           --chain FILE --ml-dsa-secret-key FILE [--legacy-ed25519 --ed25519-secret-key FILE] [--hitl FILE] [--out FILE] [--signed-at T]
+ *   verify-sealed  --sealed FILE --trusted-ml-dsa-public-key FILE [--trusted-ed25519-public-key FILE] [--strict]
  *   archive        --sealed FILE --slh-dsa-secret-key FILE [--param SLH-DSA-SHAKE-128f] [--out FILE] [--archived-at T]
  *   keygen-slh-dsa --out-dir DIR [--param NAME] [--name NAME]
  *   verify-archive --envelope FILE --trusted-slh-dsa-public-key FILE [--sealed FILE]
@@ -39,8 +40,14 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import * as slh from "@noble/post-quantum/slh-dsa.js";
+
+let ml_dsa65 = null;
+try {
+  ({ ml_dsa65 } = await import("@noble/post-quantum/ml-dsa.js"));
+} catch {
+  ml_dsa65 = null;
+}
 
 import {
   SignerError,
@@ -53,7 +60,14 @@ import {
   utcNow,
 } from "./pqc-signer.mjs";
 
-export const TWO_TIER_VERSION = "0.6.1";
+export const TWO_TIER_VERSION = "0.7.0";
+export const VERIFICATION_POLICY = "ml_dsa_required";
+export const LEGACY_VERIFICATION_POLICY = "both_required";
+export const ED25519_LEGACY_LABEL = "legacy/classical";
+export const ED25519_LEGACY_WARNING =
+  "Ed25519 is a legacy classical signature and is not protection. The pass/fail verdict is based on ML-DSA-65 and the SHA-256 chain.";
+export const ED25519_ONLY_WARNING =
+  "This receipt has only an Ed25519 signature. Ed25519 is legacy classical cryptography and is not protection. ML-DSA-65 is required.";
 export const HOT_CHAIN_SCHEMA = "two-tier-hot-chain-1";
 export const SEALED_SCHEMA = "two-tier-sealed-1";
 export const ARCHIVE_SCHEMA = "two-tier-cold-archive-1";
@@ -244,6 +258,13 @@ export function checkHitlProof(hitl, chain) {
 
 // ------------------------------------------------------------ hybrid seal of the head
 
+function requireMlDsa65() {
+  if (!ml_dsa65 || typeof ml_dsa65.sign !== "function" || typeof ml_dsa65.getPublicKey !== "function") {
+    throw new SignerError("ML-DSA-65 is unavailable; signing refuses to fall back to Ed25519-only");
+  }
+  return ml_dsa65;
+}
+
 function ed25519RawPublic(key) {
   return key.export({ type: "spki", format: "der" }).subarray(-32);
 }
@@ -264,7 +285,9 @@ function sealStatement(sealed, entry) {
   };
 }
 
-export function sealHotPathChain(chain, edSecretKey, mlDsaSecretKey, opts = {}) {
+export function sealHotPathChain(chain, mlDsaSecretKey, opts = {}) {
+  const mldsa = requireMlDsa65();
+  if (!mlDsaSecretKey) throw new SignerError("ML-DSA-65 secret key is required; signing refuses to fall back to Ed25519-only");
   const check = verifyHotPathChain(chain);
   if (check.result !== "PASS") throw new SignerError("hot-path chain does not verify: " + check.errors.join("; "));
   const when = opts.signedAt || utcNow();
@@ -274,8 +297,17 @@ export function sealHotPathChain(chain, edSecretKey, mlDsaSecretKey, opts = {}) 
     const problems = checkHitlProof(hitl, chain);
     if (problems.length) throw new SignerError(problems.join("; "));
   }
-  const edPublic = crypto.createPublicKey(edSecretKey);
-  const mlPk = ml_dsa65.getPublicKey(mlDsaSecretKey);
+  const includeLegacyEd25519 = Boolean(opts.legacyEd25519 || opts.ed25519SecretKey);
+  if (opts.legacyEd25519 && !opts.ed25519SecretKey) {
+    throw new SignerError("--legacy-ed25519 needs an Ed25519 secret key");
+  }
+  const mlPk = mldsa.getPublicKey(mlDsaSecretKey);
+  const signatures = [];
+  if (includeLegacyEd25519) {
+    const edPublic = crypto.createPublicKey(opts.ed25519SecretKey);
+    signatures.push({ signature_algorithm: "Ed25519", public_key_id: ed25519PublicKeyId(edPublic) });
+  }
+  signatures.push({ signature_algorithm: "ML-DSA-65", public_key_id: publicKeyIdFor(mlPk) });
   const sealed = {
     schema_version: SEALED_SCHEMA,
     profile: HOT_PROFILE,
@@ -286,17 +318,18 @@ export function sealHotPathChain(chain, edSecretKey, mlDsaSecretKey, opts = {}) 
     hitl_proof: hitl,
     hitl_proof_sha256: hitl === null ? null : sha256Hex(canonicalBytes(hitl)),
     signed_at_utc: when,
-    verification_policy: "both_required",
-    signatures: [
-      { signature_algorithm: "Ed25519", public_key_id: ed25519PublicKeyId(edPublic) },
-      { signature_algorithm: "ML-DSA-65", public_key_id: publicKeyIdFor(mlPk) },
-    ],
+    verification_policy: VERIFICATION_POLICY,
+    signatures,
     scope_notice: SCOPE_NOTICE,
   };
-  const edMsg = canonicalBytes(sealStatement(sealed, sealed.signatures[0]));
-  sealed.signatures[0].signature_b64 = crypto.sign(null, Buffer.from(edMsg), edSecretKey).toString("base64");
-  const pqMsg = canonicalBytes(sealStatement(sealed, sealed.signatures[1]));
-  sealed.signatures[1].signature_b64 = Buffer.from(ml_dsa65.sign(pqMsg, mlDsaSecretKey)).toString("base64");
+  for (const entry of sealed.signatures) {
+    const msg = canonicalBytes(sealStatement(sealed, entry));
+    if (entry.signature_algorithm === "Ed25519") {
+      entry.signature_b64 = crypto.sign(null, Buffer.from(msg), opts.ed25519SecretKey).toString("base64");
+    } else {
+      entry.signature_b64 = Buffer.from(mldsa.sign(msg, mlDsaSecretKey)).toString("base64");
+    }
+  }
   return sealed;
 }
 
@@ -305,16 +338,20 @@ function strictB64(text) {
   return Buffer.from(text, "base64");
 }
 
-export function verifySealedChain(sealed, trustedEd25519Public, trustedMlDsaPublic) {
+export function verifySealedChain(sealed, trustedEd25519Public, trustedMlDsaPublic, opts = {}) {
   const errors = [];
+  const warnings = [];
+  const strict = Boolean(opts.strict);
   const report = {
     result: "FAIL",
     schema_version: isObject(sealed) ? sealed.schema_version ?? null : null,
-    verification_policy: "both_required",
+    verification_policy: isObject(sealed) ? sealed.verification_policy ?? VERIFICATION_POLICY : VERIFICATION_POLICY,
     hot_chain: "not-checked",
     hitl_proof: "absent",
     algorithms: { Ed25519: false, "ML-DSA-65": false },
+    algorithm_labels: { Ed25519: ED25519_LEGACY_LABEL, "ML-DSA-65": "required-pqc" },
     errors,
+    warnings,
   };
   if (!isObject(sealed)) {
     errors.push("sealed receipt must be a JSON object");
@@ -325,7 +362,9 @@ export function verifySealedChain(sealed, trustedEd25519Public, trustedMlDsaPubl
   for (const k of allowed) if (k !== "profile" && k !== "scope_notice" && !(k in sealed)) errors.push("sealed receipt missing " + k);
   if (errors.length) return report;
   if (sealed.schema_version !== SEALED_SCHEMA) errors.push("schema_version must be " + SEALED_SCHEMA);
-  if (sealed.verification_policy !== "both_required") errors.push("verification_policy must be both_required");
+  if (![VERIFICATION_POLICY, LEGACY_VERIFICATION_POLICY].includes(sealed.verification_policy)) {
+    errors.push("verification_policy must be ml_dsa_required or both_required");
+  }
   if (!validTime(sealed.signed_at_utc)) errors.push("signed_at_utc is invalid");
   if ("scope_notice" in sealed && sealed.scope_notice !== SCOPE_NOTICE) errors.push("scope_notice does not match the required text");
 
@@ -357,33 +396,49 @@ export function verifySealedChain(sealed, trustedEd25519Public, trustedMlDsaPubl
       byAlg[entry.signature_algorithm] = entry;
     }
   }
-  for (const alg of ["Ed25519", "ML-DSA-65"]) if (!byAlg[alg]) errors.push("sealed receipt is missing the " + alg + " signature");
-  if (!trustedEd25519Public) errors.push("a trusted Ed25519 public key is required");
+  if (!byAlg["ML-DSA-65"]) {
+    errors.push("sealed receipt is missing the required ML-DSA-65 signature");
+    if (byAlg.Ed25519) warnings.push(ED25519_ONLY_WARNING);
+    if (strict) errors.push("strict mode rejects a receipt that has no ML-DSA-65 signature");
+  }
   if (!trustedMlDsaPublic) errors.push("a trusted ML-DSA-65 public key is required");
 
-  if (byAlg.Ed25519 && trustedEd25519Public) {
-    const e = byAlg.Ed25519;
-    if (e.public_key_id !== ed25519PublicKeyId(trustedEd25519Public)) errors.push("Ed25519 public_key_id does not match the trusted Ed25519 public key");
-    const sig = strictB64(e.signature_b64);
-    try {
-      report.algorithms.Ed25519 = !!sig && sig.length === 64 && crypto.verify(null, Buffer.from(canonicalBytes(sealStatement(sealed, e))), trustedEd25519Public, sig);
-    } catch {
-      report.algorithms.Ed25519 = false;
+  if (byAlg.Ed25519) {
+    warnings.push(ED25519_LEGACY_WARNING);
+    if (!trustedEd25519Public) {
+      warnings.push("Ed25519 is present as a legacy/classical signature and was not checked because no trusted Ed25519 public key was supplied");
+      if (strict) errors.push("strict mode requires a trusted Ed25519 public key when a legacy Ed25519 signature is present");
+    } else {
+      const e = byAlg.Ed25519;
+      if (e.public_key_id !== ed25519PublicKeyId(trustedEd25519Public)) {
+        const msg = "Ed25519 public_key_id does not match the trusted Ed25519 public key";
+        warnings.push(msg);
+        if (strict) errors.push(msg);
+      }
+      const sig = strictB64(e.signature_b64);
+      try {
+        report.algorithms.Ed25519 = !!sig && sig.length === 64 && crypto.verify(null, Buffer.from(canonicalBytes(sealStatement(sealed, e))), trustedEd25519Public, sig);
+      } catch {
+        report.algorithms.Ed25519 = false;
+      }
+      if (!report.algorithms.Ed25519) {
+        warnings.push("legacy/classical Ed25519 signature did not verify");
+        if (strict) errors.push("strict mode: legacy/classical Ed25519 signature did not verify");
+      }
     }
-    if (!report.algorithms.Ed25519) errors.push("Ed25519 signature did not verify");
   }
   if (byAlg["ML-DSA-65"] && trustedMlDsaPublic) {
     const e = byAlg["ML-DSA-65"];
     if (e.public_key_id !== publicKeyIdFor(trustedMlDsaPublic)) errors.push("ML-DSA-65 public_key_id does not match the trusted ML-DSA-65 public key");
     const sig = strictB64(e.signature_b64);
     try {
-      report.algorithms["ML-DSA-65"] = !!sig && sig.length === 3309 && ml_dsa65.verify(new Uint8Array(sig), canonicalBytes(sealStatement(sealed, e)), trustedMlDsaPublic) === true;
+      report.algorithms["ML-DSA-65"] = !!sig && sig.length === 3309 && ml_dsa65 && ml_dsa65.verify(new Uint8Array(sig), canonicalBytes(sealStatement(sealed, e)), trustedMlDsaPublic) === true;
     } catch {
       report.algorithms["ML-DSA-65"] = false;
     }
     if (!report.algorithms["ML-DSA-65"]) errors.push("ML-DSA-65 signature did not verify");
   }
-  report.result = errors.length === 0 && report.algorithms.Ed25519 && report.algorithms["ML-DSA-65"] ? "PASS" : "FAIL";
+  report.result = errors.length === 0 && report.algorithms["ML-DSA-65"] && report.hot_chain === "PASS" ? "PASS" : "FAIL";
   return report;
 }
 
@@ -573,11 +628,16 @@ export function verifyScittAgenticCommerceReceipt(statement, sealed = null) {
 
 function parseArgs(argv) {
   const args = { _: [] };
+  const flags = new Set(["legacy-ed25519", "strict"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith("--")) {
       const key = a.slice(2);
       const v = argv[i + 1];
+      if (flags.has(key) && (v === undefined || v.startsWith("--"))) {
+        args[key] = true;
+        continue;
+      }
       if (v === undefined || v.startsWith("--")) throw new SignerError("--" + key + " needs a value");
       args[key] = v;
       i++;
@@ -618,11 +678,16 @@ export function main(argv) {
     return r.result === "PASS" ? 0 : 1;
   }
   if (cmd === "seal") {
+    const legacy = Boolean(args["legacy-ed25519"]);
     const sealed = sealHotPathChain(
       loadJson(need(args, "chain")),
-      readEd(need(args, "ed25519-secret-key"), "secret"),
       decodeSecretKey(fs.readFileSync(need(args, "ml-dsa-secret-key"), "utf8")),
-      { signedAt: args["signed-at"], hitl: args.hitl ? loadJson(args.hitl) : null },
+      {
+        signedAt: args["signed-at"],
+        hitl: args.hitl ? loadJson(args.hitl) : null,
+        legacyEd25519: legacy,
+        ed25519SecretKey: legacy ? readEd(need(args, "ed25519-secret-key"), "secret") : null,
+      },
     );
     writeJson(args.out, sealed);
     return 0;
@@ -630,8 +695,9 @@ export function main(argv) {
   if (cmd === "verify-sealed") {
     const r = verifySealedChain(
       loadJson(need(args, "sealed")),
-      readEd(need(args, "trusted-ed25519-public-key"), "public"),
+      args["trusted-ed25519-public-key"] ? readEd(args["trusted-ed25519-public-key"], "public") : null,
       decodePublicKey(fs.readFileSync(need(args, "trusted-ml-dsa-public-key"), "utf8")),
+      { strict: Boolean(args.strict) },
     );
     process.stdout.write(JSON.stringify(r, null, 2) + "\n");
     return r.result === "PASS" ? 0 : 1;

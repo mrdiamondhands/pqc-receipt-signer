@@ -33,13 +33,13 @@ test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 function signAndVerify(target, kind, name) {
   const sidecar = path.join(tmp, name + ".hybrid.sig.json");
-  const s = hy("sign", "--target", target, "--kind", kind, "--ed25519-secret-key", edSec(), "--ml-dsa-secret-key", mlSec(), "--out", sidecar, "--signed-at", "2026-12-28T17:00:00Z");
+  const s = hy("sign", "--target", target, "--kind", kind, "--ml-dsa-secret-key", mlSec(), "--out", sidecar, "--signed-at", "2026-12-28T17:00:00Z");
   assert.equal(s.status, 0, s.stderr);
-  const v = hy("verify", "--target", target, "--sidecar", sidecar, "--trusted-ed25519-public-key", edPub(), "--trusted-ml-dsa-public-key", mlPub());
+  const v = hy("verify", "--target", target, "--sidecar", sidecar, "--trusted-ml-dsa-public-key", mlPub());
   assert.equal(v.status, 0, v.stdout + v.stderr);
   const report = JSON.parse(v.stdout);
   assert.equal(report.result, "PASS");
-  assert.deepEqual(report.algorithms, { Ed25519: true, "ML-DSA-65": true });
+  assert.equal(report.algorithms["ML-DSA-65"], true);
   return sidecar;
 }
 
@@ -60,14 +60,20 @@ test("CBOM wraps as an in-toto CycloneDX attestation whose subject digest matche
   assert.deepEqual(loadJson(out), att);
 });
 
-test("CBOM attestation signs and verifies with hybrid Ed25519 + ML-DSA-65", () => {
+test("CBOM attestation signs and verifies with required ML-DSA-65", () => {
   const att = path.join(tmp, "cbom.intoto.json");
   const sidecar = signAndVerify(att, "cbom-attestation", "cbom");
   const sc = loadJson(sidecar);
   assert.equal(sc.schema_version, "1.2-hybrid-sidecar");
-  assert.equal(sc.verification_policy, "both_required");
-  assert.deepEqual(sc.signatures.map((s) => s.signature_algorithm), ["Ed25519", "ML-DSA-65"]);
+  assert.equal(sc.verification_policy, "ml_dsa_required");
+  assert.deepEqual(sc.signatures.map((s) => s.signature_algorithm), ["ML-DSA-65"]);
   assert.match(sc.scope_notice, /not a SEC Rule 17a-4 compliant recordkeeping archive/);
+});
+
+test("signing fails when ML-DSA-65 is missing and does not fall back to Ed25519", () => {
+  const r = hy("sign", "--target", OACP, "--kind", "human-approval", "--ed25519-secret-key", edSec(), "--out", path.join(tmp, "no-ml.sig.json"));
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /ml-dsa-secret-key/);
 });
 
 test("tampered CBOM predicate fails verification", () => {
@@ -93,8 +99,23 @@ test("a non-CBOM CycloneDX file is rejected", () => {
   assert.match(r.stderr, /cryptographic-asset/);
 });
 
-test("OACP SUSPEND_FOR_APPROVAL human decision signs and verifies with hybrid Ed25519 + ML-DSA-65", () => {
+test("OACP SUSPEND_FOR_APPROVAL human decision signs and verifies with required ML-DSA-65", () => {
   signAndVerify(OACP, "human-approval", "oacp");
+});
+
+test("legacy hybrid receipts still verify and label Ed25519 as legacy/classical", () => {
+  const sidecar = path.join(tmp, "oacp.legacy.hybrid.sig.json");
+  const s = hy("sign", "--target", OACP, "--kind", "human-approval", "--legacy-ed25519", "--ed25519-secret-key", edSec(), "--ml-dsa-secret-key", mlSec(), "--out", sidecar, "--signed-at", "2026-12-28T17:00:00Z");
+  assert.equal(s.status, 0, s.stderr);
+  const sc = loadJson(sidecar);
+  sc.verification_policy = "both_required";
+  fs.writeFileSync(sidecar, JSON.stringify(sc, null, 2));
+  const v = hy("verify", "--target", OACP, "--sidecar", sidecar, "--trusted-ed25519-public-key", edPub(), "--trusted-ml-dsa-public-key", mlPub());
+  assert.equal(v.status, 0, v.stdout + v.stderr);
+  const report = JSON.parse(v.stdout);
+  assert.equal(report.result, "PASS");
+  assert.equal(report.algorithm_labels.Ed25519, "legacy/classical");
+  assert.ok(report.warnings.some((w) => /legacy classical/.test(w)));
 });
 
 test("changing the human approval outcome fails verification", () => {
@@ -107,35 +128,37 @@ test("changing the human approval outcome fails verification", () => {
   assert.equal(v.status, 1);
 });
 
-test("a flipped bit in either hybrid signature fails verification", () => {
+test("a flipped ML-DSA-65 signature fails verification", () => {
   const sidecar = path.join(tmp, "oacp.hybrid.sig.json");
-  for (const idx of [0, 1]) {
-    const sc = loadJson(sidecar);
-    const buf = Buffer.from(sc.signatures[idx].signature_b64, "base64");
-    buf[10] ^= 0x01;
-    sc.signatures[idx].signature_b64 = buf.toString("base64");
-    const f = path.join(tmp, "oacp.badsig" + idx + ".json");
-    fs.writeFileSync(f, JSON.stringify(sc));
-    const v = hy("verify", "--target", OACP, "--sidecar", f, "--trusted-ed25519-public-key", edPub(), "--trusted-ml-dsa-public-key", mlPub());
-    assert.equal(v.status, 1, "signature " + idx);
-    assert.equal(JSON.parse(v.stdout).algorithms[sc.signatures[idx].signature_algorithm], false);
-  }
+  const sc = loadJson(sidecar);
+  const buf = Buffer.from(sc.signatures[0].signature_b64, "base64");
+  buf[10] ^= 0x01;
+  sc.signatures[0].signature_b64 = buf.toString("base64");
+  const f = path.join(tmp, "oacp.badsig.json");
+  fs.writeFileSync(f, JSON.stringify(sc));
+  const v = hy("verify", "--target", OACP, "--sidecar", f, "--trusted-ml-dsa-public-key", mlPub());
+  assert.equal(v.status, 1);
+  assert.equal(JSON.parse(v.stdout).algorithms["ML-DSA-65"], false);
 });
 
-test("removing one of the two signatures fails (both are required)", () => {
-  const sc = loadJson(path.join(tmp, "oacp.hybrid.sig.json"));
-  sc.signatures = sc.signatures.filter((s) => s.signature_algorithm !== "ML-DSA-65");
+test("an Ed25519-only receipt fails and warns that classical signatures are not protection", () => {
+  const legacy = path.join(tmp, "oacp.legacy.hybrid.sig.json");
+  const sc = loadJson(legacy);
+  sc.signatures = sc.signatures.filter((s) => s.signature_algorithm === "Ed25519");
   const f = path.join(tmp, "oacp.only-ed.json");
   fs.writeFileSync(f, JSON.stringify(sc));
   const v = hy("verify", "--target", OACP, "--sidecar", f, "--trusted-ed25519-public-key", edPub(), "--trusted-ml-dsa-public-key", mlPub());
   assert.equal(v.status, 1);
-  assert.match(v.stdout, /missing the ML-DSA-65 signature/);
+  assert.match(v.stdout, /only an Ed25519 signature/);
+  assert.match(v.stdout, /missing the required ML-DSA-65 signature/);
+  const strict = hy("verify", "--target", OACP, "--sidecar", f, "--trusted-ed25519-public-key", edPub(), "--trusted-ml-dsa-public-key", mlPub(), "--strict");
+  assert.equal(strict.status, 1);
 });
 
-test("a different trusted key fails verification", () => {
-  const other = path.join(tmp, "other");
-  assert.equal(hy("keygen-ed25519", "--out-dir", other).status, 0);
-  const v = hy("verify", "--target", OACP, "--sidecar", path.join(tmp, "oacp.hybrid.sig.json"), "--trusted-ed25519-public-key", path.join(other, "ed25519.public.pem"), "--trusted-ml-dsa-public-key", mlPub());
+test("a different trusted ML-DSA-65 key fails verification", () => {
+  const other = path.join(tmp, "other-ml");
+  assert.equal(pq("keygen", "--out-dir", other).status, 0);
+  const v = hy("verify", "--target", OACP, "--sidecar", path.join(tmp, "oacp.hybrid.sig.json"), "--trusted-ml-dsa-public-key", path.join(other, "ml-dsa-65.public.pem"));
   assert.equal(v.status, 1);
 });
 
@@ -144,12 +167,12 @@ test("an unresolved SUSPEND_FOR_APPROVAL decision is not signed", () => {
   delete d.human_resolution;
   const f = path.join(tmp, "oacp.pending.json");
   fs.writeFileSync(f, JSON.stringify(d));
-  const r = hy("sign", "--target", f, "--kind", "human-approval", "--ed25519-secret-key", edSec(), "--ml-dsa-secret-key", mlSec(), "--out", path.join(tmp, "pending.sig.json"));
+  const r = hy("sign", "--target", f, "--kind", "human-approval", "--ml-dsa-secret-key", mlSec(), "--out", path.join(tmp, "pending.sig.json"));
   assert.equal(r.status, 2);
   assert.match(r.stderr, /human_resolution is required/);
 });
 
 test("kind mismatch is rejected", () => {
-  const r = hy("sign", "--target", OACP, "--kind", "cbom-attestation", "--ed25519-secret-key", edSec(), "--ml-dsa-secret-key", mlSec(), "--out", path.join(tmp, "mismatch.sig.json"));
+  const r = hy("sign", "--target", OACP, "--kind", "cbom-attestation", "--ml-dsa-secret-key", mlSec(), "--out", path.join(tmp, "mismatch.sig.json"));
   assert.equal(r.status, 2);
 });

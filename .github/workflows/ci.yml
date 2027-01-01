@@ -1,13 +1,36 @@
 name: CI
 
 on:
-  push:
   pull_request:
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Install Ruff
+        run: python3 -m pip install --quiet ruff
+      - name: Lint Python
+        run: python3 -m ruff check cli tests scripts
+      - name: Lint Node
+        run: node scripts/lint-node.mjs
+      - name: Public wording
+        run: python3 scripts/check_wording.py
+
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -25,7 +48,7 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
       - name: Install Node dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Python tests
         run: python3 -m unittest discover -s tests -v
       - name: Node tests
@@ -38,3 +61,40 @@ jobs:
         run: |
           python3 -m pip install --quiet jsonschema
           python3 tests/validate_schema.py
+
+  readme-standard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/readme-standard
+        with:
+          hosted-table: "false"
+
+  pr-proof:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/pr-proof
+
+  prove-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Prove each check fails on a bad example and passes on this repo
+        run: python3 scripts/prove_repo_checks.py

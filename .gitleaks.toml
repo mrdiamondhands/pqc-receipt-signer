@@ -1,0 +1,12 @@
+# Allow test key filenames. These are paths, not secret values.
+title = "pqc-receipt-signer"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test helpers name secret-key files; they do not store key material."
+regexes = [
+  '''ed25519\.secret\.pem''',
+  '''ml-dsa-65\.secret\.pem''',
+]

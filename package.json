@@ -45,7 +45,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test tests/*.mjs"
+    "test": "node --test tests/*.mjs",
+    "lint": "node scripts/lint-node.mjs"
   },
   "engines": {
     "node": ">=18"

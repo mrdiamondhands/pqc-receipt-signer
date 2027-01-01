@@ -1,31 +1,62 @@
 # pqc-receipt-signer
 
-Reference CLI and library from Hi Vibes LLC for detached **NIST FIPS 204 ML-DSA-65** post-quantum signature sidecars on SHA-256 compliance receipts.
+<p align="center">
+  <a href="llms.txt"><img alt="Docs" src="https://img.shields.io/badge/docs-llms.txt-blue"></a>
+  <a href="https://github.com/mrdiamondhands/pqc-receipt-signer/actions/workflows/ci.yml"><img alt="Tests passing" src="https://github.com/mrdiamondhands/pqc-receipt-signer/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/mrdiamondhands/pqc-receipt-signer/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/mrdiamondhands/pqc-receipt-signer/total"></a>
+  <a href="https://x.com/HiVibesLLC"><img alt="X" src="https://img.shields.io/badge/X-HiVibesLLC-black"></a>
+</p>
 
-It implements the v1.1 detached signature sidecar described in [docs/pqc-sidecar-v1.1-spec.md](docs/pqc-sidecar-v1.1-spec.md) and [schemas/receipt-signature-sidecar-v1.1.schema.json](schemas/receipt-signature-sidecar-v1.1.schema.json), the same files published in [sha256-compliance-receipts](https://github.com/mrdiamondhands/sha256-compliance-receipts) and [human-override-log-spec](https://github.com/mrdiamondhands/human-override-log-spec). The v1 receipt, chain, and override log files are never modified. The sidecar is a separate `<target>.sig.json` file.
+<p align="center">
+  <a href="#quickstart"><b>Get started</b></a> ·
+  <a href="llms.txt">Docs</a> ·
+  <a href="https://hivibesllc.com/tools">All Hi Vibes tools</a> ·
+  <a href="https://hivibesllc.com/verify">Verify a receipt</a> ·
+  <a href="https://x.com/HiVibesLLC">X</a>
+</p>
 
-> SHA-256 hash-chained tamper-evident receipts with optional detached post-quantum signature sidecar; not a SEC Rule 17a-4 compliant recordkeeping archive, not a certification.
+pqc-receipt-signer is a free command-line tool from Hi Vibes LLC. It writes a separate post-quantum signature file next to a SHA-256 receipt, receipt chain, or human override log, so a reviewer can later check that the file did not change and that a named key signed it. The original receipt files stay unchanged. Node.js and Python both sign and verify for real. Package version 0.7.0. Not legal advice.
 
-A documented human-review record, not legal advice or a certification.
+## Quickstart
 
-## Paid Services & 2027 PQC Readiness
+Node.js 18 or later, or Python 3.9 or later. Clone this repository, then install the Node dependency.
 
-This library is free and MIT-licensed. If you want a person to review your post-quantum readiness records and prepare documentation, Hi Vibes LLC offers flat-fee paid services. Sold and billed by Hi Vibes LLC. Card checkout is card-only.
+```bash
+npm ci
+node cli/pqc-signer.mjs verify --target vectors/targets/receipt.json --sidecar vectors/valid-receipt-node.sig.json --trusted-public-key vectors/test-public-key-a.pem
+```
 
-| Service | Price | Checkout |
-|---|---|---|
-| PQC Readiness & Crypto-Agility Pack — Entry Screening | $495 one time (or $480.15 by Mercury ACH/wire on a written invoice) | [Pay by card · $495](https://buy.stripe.com/00w5kCa4576Tf440rp3kt3o) |
-| AI Compliance Gap Diagnostic | $695 one time (or $674.15 by Mercury ACH/wire). 100% credited within 30 days toward a later one-time pack. | [Pay by card · $695](https://buy.stripe.com/aFabJ00tv9f1cVW1vt3ks1I) |
-| PQC Readiness & Crypto-Agility Pack — Team Starter (PQC migration evidence) | $1,495 one time (or $1,450.15 by Mercury ACH/wire) | [Pay by card · $1,495](https://buy.stripe.com/dRm6oG1xz8aXcVW7TR3kt3p) |
+Expected output from a real run of this repository's 0.7.0 source:
 
-Related service pages:
+```text
+{
+  "result": "PASS",
+  "signature_algorithm": "ML-DSA-65",
+  "cryptographic_verification": true,
+  "key_trust": "trusted-key-matched",
+  "errors": [],
+  "warnings": []
+}
+```
 
-- [2027 Vendor PQC Readiness and Crypto-Agility Pack](https://humanintheloop.bot/verticals/2027-vendor-pqc-readiness)
-- [NIST PQC Migration Evidence](https://hivibesllc.com/pqc-migration-evidence)
+The same check with the Python CLI:
 
-Custom PQC integration of $3,000 or more, and monthly retainers, are billed by written Mercury ACH/wire invoice or purchase order. Email [hivibes@agenttavern.si](mailto:hivibes@agenttavern.si).
+```bash
+python3 cli/pqc_signer.py verify --target vectors/targets/receipt.json --sidecar vectors/valid-receipt-python.sig.json --trusted-public-key vectors/test-public-key-b.pem
+```
 
-Not legal advice. These services are planning and documentation aids, not a certification.
+```text
+{
+  "result": "PASS",
+  "signature_algorithm": "ML-DSA-65",
+  "cryptographic_verification": true,
+  "key_trust": "trusted-key-matched",
+  "errors": [],
+  "warnings": []
+}
+```
+
+The Python CLI needs no install step because `dilithium-py` is vendored. Check every bundled vector with `node cli/pqc-signer.mjs verify-vectors` or `python3 cli/pqc_signer.py verify-vectors`. Both commands print `"result": "PASS"` when all 15 cases match their expected results.
 
 ## What it does
 
@@ -36,9 +67,15 @@ Not legal advice. These services are planning and documentation aids, not a cert
 | `verify` | Check the sidecar structure, recompute the target digests, check optional head hash, record count, and tenant, rebuild the signed statement, and verify the ML-DSA-65 signature. |
 | `verify-vectors` | Check the bundled test vectors in `vectors/`. |
 
+It implements the v1.1 detached signature sidecar described in [docs/pqc-sidecar-v1.1-spec.md](docs/pqc-sidecar-v1.1-spec.md) and [schemas/receipt-signature-sidecar-v1.1.schema.json](schemas/receipt-signature-sidecar-v1.1.schema.json), the same files published in [sha256-compliance-receipts](https://github.com/mrdiamondhands/sha256-compliance-receipts) and [human-override-log-spec](https://github.com/mrdiamondhands/human-override-log-spec). The v1 receipt, chain, and override log files are never modified. The sidecar is a separate `<target>.sig.json` file.
+
+SHA-256 hash-chained tamper-evident receipts with optional detached post-quantum signature sidecar; not a SEC Rule 17a-4 compliant recordkeeping archive.
+
+A documented human-review record, not legal advice.
+
 ## Which runtimes verify ML-DSA-65
 
-Both CLIs perform **real ML-DSA-65 signing and verification**. Neither stubs or simulates a signature.
+Both CLIs perform real ML-DSA-65 signing and verification. Neither stubs or simulates a signature.
 
 | Runtime | ML-DSA-65 implementation | License | Keygen | Sign | Verify |
 |---|---|---|---|---|---|
@@ -50,14 +87,6 @@ Signatures made by either CLI verify with the other, and the test suite checks t
 The v1.1 schema also allows `ML-DSA-87`, `SLH-DSA-SHA2-128s`, `SLH-DSA-SHA2-256s`, and `Ed25519+ML-DSA-65`. This release signs and verifies `ML-DSA-65` only. A sidecar with another allowed algorithm passes the structural checks and then fails verification with a clear "verifies ML-DSA-65 only" message.
 
 ML-DSA-65 is used in pure mode with an empty context string, as the spec requires.
-
-## Install
-
-```bash
-npm install          # installs @noble/post-quantum for the Node CLI
-```
-
-The Python CLI needs no install step because `dilithium-py` is vendored.
 
 ## Usage
 
@@ -115,17 +144,17 @@ Canonical JSON is the v1 rule set: UTF-8, object keys sorted by Unicode code poi
 | valid-chain-python-signed, valid-receipt-node-signed, valid-receipt-python-signed, valid-override-log-node-signed, valid-chain-embedded-key-only | PASS |
 | tampered-target, tampered-signed-at, tampered-signature, wrong-trusted-key, unknown-field, wrong-kind, wrong-tenant, wrong-head-hash, missing-scope-notice, unsupported-algorithm | FAIL |
 
-## Close the PQC Discovery Gap (cdxgen / CBOMkit -> Signed Receipt)
+## Close the PQC discovery gap (cdxgen / CBOMkit to a signed receipt)
 
 Discovery tools such as [`cdxgen`](https://github.com/cdxgen/cdxgen) (`--policy cnsa-2.0`) and [IBM CBOMkit](https://github.com/cbomkit/cbomkit) produce a CycloneDX Cryptography Bill of Materials (CBOM). A CBOM lists the cryptography in use, but on its own it carries no signature that a reviewer can check later. `cli/hybrid-gap-closers.mjs` closes that step:
 
 1. `cbom-attest` wraps the CBOM as an [in-toto Statement v1](https://github.com/in-toto/attestation/blob/main/spec/predicates/cyclonedx.md) with `predicateType` `https://cyclonedx.org/bom`. The subject digest is SHA-256 over the canonical JSON of the CBOM.
-2. `sign` writes a detached sidecar whose required signature is **NIST FIPS 204 ML-DSA-65**. Signing fails if ML-DSA-65 is unavailable. There is no silent fallback to Ed25519-only.
+2. `sign` writes a detached sidecar whose required signature is NIST FIPS 204 ML-DSA-65. Signing fails if ML-DSA-65 is unavailable. There is no silent fallback to Ed25519-only.
 3. `verify` recomputes the CBOM digest, checks the subject digest, and checks the ML-DSA-65 signature against a public key the reviewer already trusts. Pass/fail is based on ML-DSA-65 and the SHA-256 digest.
 
 The same helper signs a resolved human-approval decision, for example an Open Agent Control Plane (OACP) `SUSPEND_FOR_APPROVAL` decision after a named person approved or rejected it. The OACP v0.1 reference implementation signs with a shared HMAC-SHA256 key, which anyone holding that key can also forge. An ML-DSA-65 sidecar can be checked by a third party using only public keys.
 
-Ed25519 is a legacy classical algorithm. The 30 December 2026 USG Follow-Up Joint Statement on Post-Quantum Cryptography from ODNI, ONCD, NSA, CISA, and NIST names prime-field elliptic curves other than P-384 or P-521, including ECDSA P-256 and Ed25519, for accelerated migration ([NIST copy of the statement](https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography); [CyberScoop coverage](https://cyberscoop.com/federal-agencies-warn-mitigate-encryption-algorithms-post-quantum-immediately/)). This library does not treat Ed25519 as protection. New receipts omit Ed25519 unless `--legacy-ed25519` is set for compatibility. Older hybrid receipts still verify when ML-DSA-65 and the digest check pass; the Ed25519 leg is labeled `legacy/classical`. A receipt with only an Ed25519 signature fails, with a warning. `--strict` also fails a hybrid receipt whose legacy Ed25519 leg is missing or does not verify. This is not a certification or an agency endorsement.
+Ed25519 is a legacy classical algorithm. The 30 December 2026 USG Follow-Up Joint Statement on Post-Quantum Cryptography from ODNI, ONCD, NSA, CISA, and NIST names prime-field elliptic curves other than P-384 or P-521, including ECDSA P-256 and Ed25519, for accelerated migration ([NIST copy of the statement](https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography); [CyberScoop coverage](https://cyberscoop.com/federal-agencies-warn-mitigate-encryption-algorithms-post-quantum-immediately/)). This library does not treat Ed25519 as protection. New receipts omit Ed25519 unless `--legacy-ed25519` is set for compatibility. Older hybrid receipts still verify when ML-DSA-65 and the digest check pass; the Ed25519 leg is labeled `legacy/classical`. A receipt with only an Ed25519 signature fails, with a warning. `--strict` also fails a hybrid receipt whose legacy Ed25519 leg is missing or does not verify. This is not a compliance approval and not an agency statement about this library.
 
 ```bash
 # Keys (keep secret keys offline; never commit them)
@@ -158,17 +187,7 @@ node cli/hybrid-gap-closers.mjs verify --target examples/oacp/suspend-for-approv
 
 The helper refuses a CycloneDX file with no `cryptographic-asset` component, and refuses an approval decision that no named person has resolved yet. The existing v1.1 ML-DSA-65 CLI and its vectors are unchanged.
 
-| | Discovery-only PQC scanners | Enterprise PQC platforms (Keyfactor, SandboxAQ, PQShield) | `pqc-receipt-signer` + CBOM helper |
-|---|---|---|---|
-| Finds quantum-vulnerable crypto | Yes | Yes | Uses your cdxgen / CBOMkit CBOM |
-| Working signing code you can run today | Usually no | Sold as a platform | Yes: ML-DSA-65 sidecars, with optional legacy Ed25519 |
-| Signed, checkable record of the CBOM | No | Varies by contract | Yes: in-toto CycloneDX attestation + ML-DSA-65 sidecar |
-| Human-approval decisions | No | Varies | Yes: ML-DSA-65 sidecar on resolved approvals |
-| Price | Free / open source | "Contact sales" | Free MIT library; flat-fee review packs at $495, $695, and $1,495 by card |
-
-Vendor capabilities change; check each vendor's current documentation. Not legal advice.
-
-## v0.6.0: Two-Tier PQC Receipts, SCITT Export, and Offline Browser Verifier
+## Two-tier PQC receipts, SCITT export, and offline browser verifier
 
 **Hot path.** `cli/two-tier-receipts.mjs` and `cli/two_tier_receipts.py` build a multi-hop sub-agent chain in which each hop stores only a 32-byte SHA-256 digest of the hop before it. Chain size grows by a constant per hop, so signature size does not multiply across a delegation chain. The head is sealed once with a required ML-DSA-65 (FIPS 204) signature, and an optional anti-rubber-stamp human review proof (`payload_hash`, `reviewer_dwell_ms`, `override_authority`) is bound into that seal. Ed25519 is off unless `--legacy-ed25519` is set. The design is aligned to the two-tier model in IETF `draft-durga-pquip-pqc-agentic-delegation-01`. That draft chains SHAKE256 digests; this profile uses SHA-256, the same hash as the v1 receipt chains, so it is an alignment and not a claim of byte-level conformance.
 
@@ -196,8 +215,13 @@ SHA-256 hash-chained tamper-evident receipts (not a SEC Rule 17a-4 compliant rec
 ## Tests
 
 ```bash
+python3 -m pip install ruff jsonschema
+python3 -m ruff check cli tests scripts
+node scripts/lint-node.mjs
 python3 -m unittest discover -s tests -v
 node --test tests/*.mjs
+python3 tests/validate_schema.py
+python3 scripts/check_readme_standard.py --no-hosted-table
 ```
 
 ## Limits
@@ -205,10 +229,34 @@ node --test tests/*.mjs
 - A signature shows that the holder of a private key signed a digest of a file. It does not make the file a regulatory archive, and it is not legal advice.
 - These libraries are reference implementations. `dilithium-py` describes itself as a learning and prototyping implementation and is not constant-time; review the library choice before production signing.
 - Protect secret keys. Anyone with the secret key can sign.
+- Receipts are SHA-256 hash-chained tamper-evident receipts. They are not a SEC Rule 17a-4 compliant recordkeeping archive.
+- Not legal advice. Hi Vibes LLC is not a law firm.
 
-## Publisher
+## Security
 
-Hi Vibes LLC · hivibes@agenttavern.si · License: MIT
+See [SECURITY.md](SECURITY.md) to report a vulnerability privately.
 
-- https://hivibesllc.com
-- https://humanintheloop.bot
+## Related Hi Vibes tools
+
+| Tool | What it does |
+|---|---|
+| [hi-vibes-compliance-mcp](https://github.com/mrdiamondhands/hi-vibes-compliance-mcp) | Read-only MCP server for AI hiring scope checks and citation format checks |
+| [sha256-compliance-receipts](https://github.com/mrdiamondhands/sha256-compliance-receipts) | SHA-256 hash-chained receipts and an offline verifier |
+| [human-override-log-spec](https://github.com/mrdiamondhands/human-override-log-spec) | Records who owns each decision and every human override |
+| [agent-delegation-manifest](https://github.com/mrdiamondhands/agent-delegation-manifest) | Records who delegated what to an agent and who can stop it |
+| [mcp-tool-manifest-auditor](https://github.com/mrdiamondhands/mcp-tool-manifest-auditor) | Read-only audit of MCP tool manifests |
+| [eval-guardrail-hitl-adapter](https://github.com/mrdiamondhands/eval-guardrail-hitl-adapter) | Turns eval and guardrail failures into human-review tickets |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+Published by Hi Vibes LLC · [hivibesllc.com](https://hivibesllc.com)
+
+## Want a person to review your setup?
+
+The $495 Hi Vibes AI agent audit checks how your AI agents are set up, what they can do, who approves their actions, and how they are stopped, and gives you a written report. [Pay by card for the $495 audit](https://buy.stripe.com/bJeeVcdgh4YLcVW5LJ3kt3s). Details: [hivibesllc.com](https://hivibesllc.com).

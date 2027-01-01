@@ -2,7 +2,7 @@
 
 > Reference CLI and library from Hi Vibes LLC for detached NIST FIPS 204 ML-DSA-65 post-quantum signature sidecars (v1.1) on SHA-256 compliance receipts and human override logs.
 
-SHA-256 hash-chained tamper-evident receipts with optional detached post-quantum signature sidecar; not a SEC Rule 17a-4 compliant recordkeeping archive, not a certification.
+SHA-256 hash-chained tamper-evident receipts with optional detached post-quantum signature sidecar; not a SEC Rule 17a-4 compliant recordkeeping archive.
 
 ## Commands
 
@@ -19,7 +19,7 @@ SHA-256 hash-chained tamper-evident receipts with optional detached post-quantum
 - Other v1.1 algorithms (ML-DSA-87, SLH-DSA, Ed25519+ML-DSA-65) are not implemented in the v1.1 sidecar CLI
 - Two-tier receipts and CBOM / human-approval sidecars require ML-DSA-65. Ed25519 is legacy, off by default, and is not protection
 - 30 December 2026 USG Follow-Up Joint Statement on Post-Quantum Cryptography: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography
-- Not a certification or an agency endorsement
+- Not a compliance approval and not an agency statement about this library
 
 ## Format
 
@@ -41,3 +41,4 @@ Hi Vibes LLC. License: MIT.
 
 - https://hivibesllc.com
 - https://humanintheloop.bot
+- https://x.com/HiVibesLLC
